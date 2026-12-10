@@ -30,9 +30,9 @@
         };
 };
 
-&pmi_haptic{
-        status = "okay";
-        qcom,actuator-type = "erm";
+&pmi_haptic {
+	status = "okay";
+	qcom,actuator-type = <1>;	/* 0 = LRA, 1 = ERM */
 };
 
 &spmi_bus {
