@@ -36,7 +36,7 @@ enum cam_ahb_clk_client {
 	CAM_AHB_CLIENT_MAX
 };
 
-int legacy_n_cam_config_ahb_clk(struct device *dev, unsigned long freq,
+int cam_config_ahb_clk(struct device *dev, unsigned long freq,
 	enum cam_ahb_clk_client id, enum cam_ahb_clk_vote vote);
-int legacy_n_cam_ahb_clk_init(struct platform_device *pdev);
+int cam_ahb_clk_init(struct platform_device *pdev);
 #endif
