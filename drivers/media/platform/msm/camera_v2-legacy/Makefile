@@ -13,16 +13,6 @@ ccflags-y += -I $(srctree)/drivers/media/platform/msm/camera_v2-legacy/fd
 ccflags-y += -I $(srctree)/drivers/media/platform/msm/camera_v2-legacy/common
 ccflags-y += $(DISABLE_CFI_CLANG) $(DISABLE_LTO_CLANG)
 
-# Use USERINCLUDE when you must reference the UAPI directories only.
-USERINCLUDE += \
-	-I$(srctree)/drivers/media/platform/msm/camera_v2-legacy/include/uapi
-
-# Use LINUXINCLUDE when you must reference the include/ directory.
-# Needed to be compatible with the O= option
-LINUXINCLUDE += \
-	-I$(srctree)/drivers/media/platform/msm/camera_v2-legacy/include \
-	-I$(srctree)/drivers/media/platform/msm/camera_v2-legacy/include/uapi
-
 obj-$(CONFIG_MSMB_CAMERA) += common/
 obj-$(CONFIG_MSMB_CAMERA) += msm.o
 obj-$(CONFIG_MSMB_CAMERA) += camera/

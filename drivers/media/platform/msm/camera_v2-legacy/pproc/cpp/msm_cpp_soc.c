@@ -21,7 +21,7 @@
 #include <linux/sh_clk.h>
 #endif
 #include <linux/delay.h>
-#include <media/msmb_pproc-legacy-n.h>
+#include <media/msmb_pproc-legacy.h>
 #include "msm_cpp.h"
 
 
