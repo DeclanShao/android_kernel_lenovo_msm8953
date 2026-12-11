@@ -3,7 +3,7 @@
 header-y += radio-iris.h
 header-y += radio-iris-commands.h
 header-y += synx.h
-ifneq ($(wildcard ../../../techpack/camera-legacy-n/include/uapi/media/Kbuild),)
+ifneq ($(wildcard ../../../drivers/media/platform/msm/camera_v2-legacy/include/uapi/media/Kbuild),)
 header-y += msmb_camera-legacy-n.h
 header-y += msmb_generic_buf_mgr-legacy-n.h
 header-y += msmb_isp-legacy-n.h
