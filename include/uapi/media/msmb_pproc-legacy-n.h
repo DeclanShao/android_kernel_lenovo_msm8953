@@ -1,1 +1,0 @@
-../../../techpack/camera-legacy-n/include/uapi/media/msmb_pproc-legacy-n.h
