@@ -1364,4 +1364,6 @@ config TOUCHSCREEN_DOUBLETAP2WAKE
 	bool "DoubleTap2Wake for touchscreens"
 	default n
 
+source "drivers/input/touchscreen/hx852xf/Kconfig"
+
 endif
