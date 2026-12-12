@@ -13,8 +13,9 @@ config TOUCHSCREEN_HIMAX_HX852XF_DEBUG
 		depends on I2C
 		help
 		This enables support for HIMAX debug function.
+		
 config HMX_DB
-	tristate "HIMAX driver test over Dragon Board"
-	depends on I2C
-	help
-	  This enables support for HIMAX driver test over Dragon Board.
+	    tristate "HIMAX driver test over Dragon Board"
+	    depends on I2C
+	    help
+	    This enables support for HIMAX driver test over Dragon Board.
