@@ -30,11 +30,6 @@
         };
 };
 
-&pmi_haptic{
-        status = "okay";
-        qcom,actuator-type = "erm";
-};
-
 &spmi_bus {
         qcom,pmi8950@2 {
                 qcom,leds@a100 {
