@@ -225,6 +225,21 @@
 
 
 		/* add pingrp for touchscreen */
+		pmx_tb8703_ts_int_suspend {
+			tb8703_ts_int_suspend: tb8703_ts_int_suspend {
+				mux {
+					pins = "gpio65";
+					function = "gpio";
+				};
+
+				config {
+					pins = "gpio65";
+					drive-strength = <2>;
+					bias-pull-up;
+				};
+			};
+		};
+
 		pmx_ts_int_active {
 			ts_int_active: ts_int_active {
 
