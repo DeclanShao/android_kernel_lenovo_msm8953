@@ -7156,11 +7156,11 @@ err_get_intr_bit_failed:
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	unregister_early_suspend(&ts->early_suspend);
 #endif
+err_input_register_device_failed:
 	if (input_registered)
 		input_unregister_device(ts->input_dev);
 	else if (ts->input_dev)
 		input_free_device(ts->input_dev);
-err_input_register_device_failed:
 #ifdef HX_TP_PROC_DIAG
 err_setchannel_failed:
 #endif
