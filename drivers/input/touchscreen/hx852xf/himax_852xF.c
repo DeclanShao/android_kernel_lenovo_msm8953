@@ -6760,54 +6760,52 @@ static int himax_parse_dt(struct himax_ts_data *ts,
 
 static int himax_pinctrl_init(struct himax_i2c_platform_data *pdata)
 {
-	int retval;
-	
-	/* Get pinctrl if target uses pinctrl */
-	pdata->ts_pinctrl = devm_pinctrl_get(&(i2c_client_point->dev));
-	if (IS_ERR_OR_NULL(pdata->ts_pinctrl)) {
-		retval = PTR_ERR(pdata->ts_pinctrl);
-		dev_dbg(&i2c_client_point->dev,
-			"Target does not use pinctrl %d\n", retval);
-		goto err_pinctrl_get;
-	}
-	
-	pdata->pinctrl_state_active
-		= pinctrl_lookup_state(pdata->ts_pinctrl,
-				PINCTRL_STATE_ACTIVE);
-	if (IS_ERR_OR_NULL(pdata->pinctrl_state_active)) {
-		retval = PTR_ERR(pdata->pinctrl_state_active);
-		dev_err(&(i2c_client_point->dev),
-			"Can not lookup %s pinstate %d\n",
-			PINCTRL_STATE_ACTIVE, retval);
-		goto err_pinctrl_lookup;
-	}
-	
-	pdata->pinctrl_state_suspend
-		= pinctrl_lookup_state(pdata->ts_pinctrl,
-			PINCTRL_STATE_SUSPEND);
-	if (IS_ERR_OR_NULL(pdata->pinctrl_state_suspend)) {
-		retval = PTR_ERR(pdata->pinctrl_state_suspend);
-		dev_err(&(i2c_client_point->dev),
-			"Can not lookup %s pinstate %d\n",
-			PINCTRL_STATE_SUSPEND, retval);
-		goto err_pinctrl_lookup;
-	}
-	
-	pdata->pinctrl_state_release
-		= pinctrl_lookup_state(pdata->ts_pinctrl,
-			PINCTRL_STATE_RELEASE);
-	if (IS_ERR_OR_NULL(pdata->pinctrl_state_release)) {
-		retval = PTR_ERR(pdata->pinctrl_state_release);
-		dev_dbg(&(i2c_client_point->dev),
-			"Can not lookup %s pinstate %d\n",
-			PINCTRL_STATE_RELEASE, retval);
-	}
-	pinctrl_select_state(pdata->ts_pinctrl,
-				pdata->pinctrl_state_active);
-err_pinctrl_get:
-err_pinctrl_lookup:	
-	return 0;
+	struct device *dev = &i2c_client_point->dev;
+	int ret;
 
+	pdata->ts_pinctrl = devm_pinctrl_get(dev);
+	if (IS_ERR(pdata->ts_pinctrl)) {
+		ret = PTR_ERR(pdata->ts_pinctrl);
+		dev_err(dev, "Failed to get pinctrl: %d\n", ret);
+		return ret;
+	}
+	if (!pdata->ts_pinctrl)
+		return -ENODEV;
+
+	pdata->pinctrl_state_active =
+		pinctrl_lookup_state(pdata->ts_pinctrl, PINCTRL_STATE_ACTIVE);
+	if (IS_ERR(pdata->pinctrl_state_active)) {
+		ret = PTR_ERR(pdata->pinctrl_state_active);
+		dev_err(dev, "Failed to lookup %s pinstate: %d\n",
+			PINCTRL_STATE_ACTIVE, ret);
+		return ret;
+	}
+
+	pdata->pinctrl_state_suspend =
+		pinctrl_lookup_state(pdata->ts_pinctrl, PINCTRL_STATE_SUSPEND);
+	if (IS_ERR(pdata->pinctrl_state_suspend)) {
+		ret = PTR_ERR(pdata->pinctrl_state_suspend);
+		dev_err(dev, "Failed to lookup %s pinstate: %d\n",
+			PINCTRL_STATE_SUSPEND, ret);
+		return ret;
+	}
+
+	pdata->pinctrl_state_release =
+		pinctrl_lookup_state(pdata->ts_pinctrl, PINCTRL_STATE_RELEASE);
+	if (IS_ERR(pdata->pinctrl_state_release)) {
+		ret = PTR_ERR(pdata->pinctrl_state_release);
+		dev_err(dev, "Failed to lookup %s pinstate: %d\n",
+			PINCTRL_STATE_RELEASE, ret);
+		return ret;
+	}
+
+	ret = pinctrl_select_state(pdata->ts_pinctrl,
+				   pdata->pinctrl_state_active);
+	if (ret)
+		dev_err(dev, "Failed to select %s pinstate: %d\n",
+			PINCTRL_STATE_ACTIVE, ret);
+
+	return ret;
 }
 
 static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_id *id)
@@ -6896,10 +6894,18 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 #ifdef HX_RST_PIN_FUNC
 	ts->rst_gpio = pdata->gpio_reset;
 #endif
-	himax_pinctrl_init(pdata);
-	pinctrl_select_state(pdata->ts_pinctrl,
-					pdata->pinctrl_state_active);
-	himax_gpio_power_config(ts->client, pdata);
+	err = himax_pinctrl_init(pdata);
+	if (err < 0) {
+		E("%s: failed to initialize pinctrl: %d\n", __func__, err);
+		goto err_alloc_dt_pdata_failed;
+	}
+
+	err = himax_gpio_power_config(ts->client, pdata);
+	if (err < 0) {
+		E("%s: failed to configure touchscreen GPIO/power: %d\n",
+		  __func__, err);
+		goto err_alloc_dt_pdata_failed;
+	}
 
 #ifndef CONFIG_OF
 	if (pdata->power) {
