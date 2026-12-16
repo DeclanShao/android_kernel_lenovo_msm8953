@@ -2,6 +2,7 @@
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved. */
 
 #include <linux/module.h>
+#include <linux/compiler.h>
 #include <linux/interrupt.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
@@ -34,7 +35,7 @@
 //qijin add for compatible with the 2 FW of himax ,AUO and INX
 #define PANLE_NAME_AUO "auont51021 1200p video mode dsi panel"
 #define PANLE_NAME_INX "innont51021b 1200p video mode dsi panel"
-int panel_id_ret;
+int panel_id_ret = -1;
 //qijin add end
 #endif
 
@@ -3162,21 +3163,26 @@ int mdss_dsi_panel_init(struct device_node *node,
 	pinfo->panel_name[0] = '\0';
 	panel_name = of_get_property(node, "qcom,mdss-dsi-panel-name", NULL);
 	if (!panel_name) {
+#ifdef CONFIG_MACH_LENOVO_TB8703
+		if (READ_ONCE(panel_id_ret) < 0)
+			WRITE_ONCE(panel_id_ret, 2);
+#endif
 		pr_info("%s:%d, Panel name not specified\n",
 						__func__, __LINE__);
 	} else {
 		pr_info("%s: Panel Name = %s\n", __func__, panel_name);
 		strlcpy(&pinfo->panel_name[0], panel_name, MDSS_MAX_PANEL_LEN);
 #ifdef CONFIG_MACH_LENOVO_TB8703
-//qijin add for compatible with the 2 FW of himax ,AUO and INX
-        if (0 == strcmp(panel_name,PANLE_NAME_AUO)) {
-            panel_id_ret = 0;
-        }else if(0 == strcmp(panel_name,PANLE_NAME_INX)){
-            panel_id_ret = 1;
-        }else{
-            panel_id_ret = 2;
-        }
-//qijin add end
+		/* Keep the first panel identity detected for the TB8703. */
+		if (READ_ONCE(panel_id_ret) < 0) {
+			if (!strcmp(panel_name, PANLE_NAME_AUO)) {
+				WRITE_ONCE(panel_id_ret, 0);
+			} else if (!strcmp(panel_name, PANLE_NAME_INX)) {
+				WRITE_ONCE(panel_id_ret, 1);
+			} else {
+				WRITE_ONCE(panel_id_ret, 2);
+			}
+		}
 #endif
 	}
 	rc = mdss_panel_parse_dt(node, ctrl_pdata);

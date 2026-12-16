@@ -2664,7 +2664,6 @@ inline void himax_ts_work(void)
 	uint16_t finger_pressed;
 	uint8_t finger_on = 0;
 	int32_t loop_i;
-	int i;
 	unsigned char check_sum_cal = 0;
 	int RawDataLen = 0;
 	int raw_cnt_max ;
@@ -2683,6 +2682,7 @@ inline void himax_ts_work(void)
 	uint8_t *mutual_data;
 	uint8_t *self_data;
 	uint8_t diag_cmd;
+	int  	i;
 	int 	mul_num;
 	int 	self_num;
 	int 	index = 0;
