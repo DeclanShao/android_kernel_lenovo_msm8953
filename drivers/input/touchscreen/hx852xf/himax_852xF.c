@@ -2187,14 +2187,16 @@ static u8 himax_read_FW_ver(bool hw_reset)
 	return 0;
 }
 
-static bool himax_ic_package_check(struct himax_ts_data *ts)
+static int himax_ic_package_check(struct himax_ts_data *ts)
 {
 	uint8_t cmd[3];
+	int ret;
 
 	memset(cmd, 0x00, sizeof(cmd));
 
-	if (i2c_himax_read(ts->client, 0xD1, cmd, 3, DEFAULT_RETRY_CNT) < 0)
-		return false ;
+	ret = i2c_himax_read(ts->client, 0xD1, cmd, 3, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 
 	if(cmd[0] == 0x06 && cmd[1] == 0x85 &&
 		(cmd[2] == 0x28 || cmd[2] == 0x29 || cmd[2] == 0x30 ))
@@ -2221,8 +2223,9 @@ static bool himax_ic_package_check(struct himax_ts_data *ts)
 	} 
 	else {
 		E("Himax IC package incorrect!!\n");
+		return -ENODEV;
 	}
-	return true;
+	return 0;
 }
 
 static void himax_read_TP_info(struct i2c_client *client)
@@ -6924,8 +6927,9 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 	private_ts = ts;
 
 	//Get Himax IC Type / FW information / Calculate the point number
-	if (himax_ic_package_check(ts) == false) {
-		E("Himax chip doesn NOT EXIST");
+	err = himax_ic_package_check(ts);
+	if (err < 0) {
+		E("Himax chip identification failed: %d\n", err);
 		goto err_ic_package_failed;
 	}
 
@@ -7128,7 +7132,8 @@ if (ts->ts_flash_wake_lock) {
 	if (ts->ts_SMWP_wake_lock) {
 		wakeup_source_unregister(ts->ts_SMWP_wake_lock);
 		ts->ts_SMWP_wake_lock = NULL;
-	}f
+	}
+#endif
 #if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
 	if (ts->ts_wake_lock) {
 		wakeup_source_unregister(ts->ts_wake_lock);
@@ -7149,8 +7154,6 @@ err_get_intr_bit_failed:
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	unregister_early_suspend(&ts->early_suspend);
 #endif
-	pinctrl_select_state(ts->pdata->ts_pinctrl,
-					ts->pdata->pinctrl_state_release);
 	if (input_registered)
 		input_unregister_device(ts->input_dev);
 	else if (ts->input_dev)
