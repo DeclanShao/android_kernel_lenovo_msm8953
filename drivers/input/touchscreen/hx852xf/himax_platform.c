@@ -30,128 +30,134 @@ int irq_enable_count = 0;
 DEFINE_MUTEX(tp_wr_access);
 
 #ifdef QCT
-int i2c_himax_read(struct i2c_client *client, uint8_t command, uint8_t *data, uint8_t length, uint8_t toRetry)
+static int himax_i2c_transfer_retry(struct i2c_client *client,
+				    struct i2c_msg *msgs, int num,
+				    uint8_t toRetry)
 {
 	int retry;
-	struct i2c_msg msg[] = {
-		{
-			.addr = client->addr,
-			.flags = 0,
-			.len = 1,
-			.buf = &command,
-		},
-		{
-			.addr = client->addr,
-			.flags = I2C_M_RD,
-			.len = length,
-			.buf = data,
-		}
-	};
+	int ret = -EIO;
+
+	if (!client || !client->adapter)
+		return -ENODEV;
 
 	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 2) == 2)
-			break;
-		msleep(10);
-	}
-	if (retry == toRetry) {
-		E("%s: i2c_read_block retry over %d\n",
-			__func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+		ret = i2c_transfer(client->adapter, msgs, num);
+		if (ret == num)
+			return 0;
 
+		if (ret >= 0)
+			ret = -EIO;
+
+		if (retry + 1 < toRetry)
+			msleep(10);
+	}
+
+	return ret;
 }
 
-int i2c_himax_write(struct i2c_client *client, uint8_t command, uint8_t *data, uint8_t length, uint8_t toRetry)
+int i2c_himax_read(struct i2c_client *client, uint8_t command,
+		   uint8_t *data, uint8_t length, uint8_t toRetry)
 {
-	int retry/*, loop_i*/;
-	uint8_t buf[length + 1];
+	struct i2c_msg msg[2];
+	int ret;
 
-	struct i2c_msg msg[] = {
-		{
-			.addr = client->addr,
-			.flags = 0,
-			.len = length + 1,
-			.buf = buf,
-		}
-	};
+	if (!client || !client->adapter || !data || !length)
+		return -EINVAL;
+
+	msg[0].addr = client->addr;
+	msg[0].flags = 0;
+	msg[0].len = 1;
+	msg[0].buf = &command;
+
+	msg[1].addr = client->addr;
+	msg[1].flags = I2C_M_RD;
+	msg[1].len = length;
+	msg[1].buf = data;
+
+	ret = himax_i2c_transfer_retry(client, msg, 2, toRetry);
+	if (ret < 0)
+		dev_err(&client->dev, "%s: read 0x%02x failed: %d\n",
+			__func__, command, ret);
+
+	return ret;
+}
+
+int i2c_himax_write(struct i2c_client *client, uint8_t command,
+		    uint8_t *data, uint8_t length, uint8_t toRetry)
+{
+	uint8_t buf[256];
+	struct i2c_msg msg;
+	int ret;
+
+	if (!client || !client->adapter || (length && !data))
+		return -EINVAL;
 
 	buf[0] = command;
-	memcpy(buf+1, data, length);
-	
-	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 1) == 1)
-			break;
-		msleep(10);
-	}
+	if (length)
+		memcpy(&buf[1], data, length);
 
-	if (retry == toRetry) {
-		E("%s: i2c_write_block retry over %d\n",
-			__func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+	msg.addr = client->addr;
+	msg.flags = 0;
+	msg.len = length + 1;
+	msg.buf = buf;
 
+	ret = himax_i2c_transfer_retry(client, &msg, 1, toRetry);
+	if (ret < 0)
+		dev_err(&client->dev, "%s: write 0x%02x failed: %d\n",
+			__func__, command, ret);
+
+	return ret;
 }
 
-int i2c_himax_read_command(struct i2c_client *client, uint8_t length, uint8_t *data, uint8_t *readlength, uint8_t toRetry)
+int i2c_himax_read_command(struct i2c_client *client, uint8_t length,
+			   uint8_t *data, uint8_t *readlength,
+			   uint8_t toRetry)
 {
-	int retry;
-	struct i2c_msg msg[] = {
-		{
-		.addr = client->addr,
-		.flags = I2C_M_RD,
-		.len = length,
-		.buf = data,
-		}
-	};
+	struct i2c_msg msg;
+	int ret;
 
-	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 1) == 1)
-			break;
-		msleep(10);
-	}
-	if (retry == toRetry) {
-		E("%s: i2c_read_block retry over %d\n",
-		       __func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+	if (!client || !client->adapter || !data || !length)
+		return -EINVAL;
+
+	msg.addr = client->addr;
+	msg.flags = I2C_M_RD;
+	msg.len = length;
+	msg.buf = data;
+
+	ret = himax_i2c_transfer_retry(client, &msg, 1, toRetry);
+	if (ret < 0)
+		dev_err(&client->dev, "%s: command read failed: %d\n",
+			__func__, ret);
+
+	return ret;
 }
 
-int i2c_himax_write_command(struct i2c_client *client, uint8_t command, uint8_t toRetry)
+int i2c_himax_write_command(struct i2c_client *client, uint8_t command,
+			    uint8_t toRetry)
 {
 	return i2c_himax_write(client, command, NULL, 0, toRetry);
 }
 
-int i2c_himax_master_write(struct i2c_client *client, uint8_t *data, uint8_t length, uint8_t toRetry)
+int i2c_himax_master_write(struct i2c_client *client, uint8_t *data,
+			   uint8_t length, uint8_t toRetry)
 {
-	int retry/*, loop_i*/;
-	uint8_t buf[length];
+	struct i2c_msg msg;
+	int ret;
 
-	struct i2c_msg msg[] = {
-		{
-			.addr = client->addr,
-			.flags = 0,
-			.len = length,
-			.buf = buf,
-		}
-	};
+	if (!client || !client->adapter || !data || !length)
+		return -EINVAL;
 
-	memcpy(buf, data, length);
-	
-	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 1) == 1)
-			break;
-		msleep(10);
-	}
+	msg.addr = client->addr;
+	msg.flags = 0;
+	msg.len = length;
+	msg.buf = data;
 
-	if (retry == toRetry) {
-		E("%s: i2c_write_block retry over %d\n",
-		       __func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+	ret = himax_i2c_transfer_retry(client, &msg, 1, toRetry);
+	if (ret < 0)
+		dev_err(&client->dev, "%s: master write failed: %d\n",
+			__func__, ret);
+
+	return ret;
 }
 
 void himax_int_enable(int irqnum, int enable)
