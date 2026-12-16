@@ -7324,6 +7324,7 @@ static int himax852xf_suspend(struct device *dev)
 	if (getFlashDumpGoing())
 	{
 		I("[himax] %s: Flash dump is going, reject suspend\n",__func__);
+		ts->suspended = false;
 		return 0;
 	}
 #endif
@@ -7331,6 +7332,7 @@ static int himax852xf_suspend(struct device *dev)
 	if(hitouch_is_connect)
 	{
 		I("[himax] %s: Hitouch connect, reject suspend\n",__func__);
+		ts->suspended = false;
 		return 0;
 	}
 #endif
@@ -7351,6 +7353,7 @@ if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
 	if(t==100)
 		{
 			E("%s:HX_ON_HAND_SHAKING timeout reject suspend\n",__func__);
+			ts->suspended = false;
 			return 0;
 		}
 }
@@ -7374,7 +7377,13 @@ if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
 	}
 #endif
 
-	himax_int_enable(ts->client->irq,0);
+	himax_int_enable(ts->client->irq, 0);
+	if (ts->use_irq)
+		/*
+		 * disable_irq_nosync() prevents new IRQ handling but does not
+		 * wait for an already running threaded handler to finish.
+		 */
+		synchronize_irq(ts->client->irq);
 
 #ifdef HX_CHIP_STATUS_MONITOR
 	HX_CHIP_POLLING_COUNT = 0;
