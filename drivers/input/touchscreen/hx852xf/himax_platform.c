@@ -408,6 +408,12 @@ int himax_gpio_power_config(struct i2c_client *client,struct himax_i2c_platform_
 			goto err_gpio_irq_req;
 		}
 		client->irq = gpio_to_irq(pdata->gpio_irq);
+		if (client->irq < 0) {
+			error = client->irq;
+			E("Unable to map IRQ GPIO %d: %d\n",
+			  pdata->gpio_irq, error);
+			goto err_gpio_irq_req;
+		}
 	} else {
 		E("irq gpio not provided\n");
 		goto err_power_on;
