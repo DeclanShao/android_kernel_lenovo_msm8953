@@ -116,6 +116,8 @@ int i2c_himax_read_command(struct i2c_client *client, uint8_t length,
 	struct i2c_msg msg;
 	int ret;
 
+	(void)readlength;
+
 	if (!client || !client->adapter || !data || !length)
 		return -EINVAL;
 
