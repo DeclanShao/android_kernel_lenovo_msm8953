@@ -2754,10 +2754,12 @@ if((diag_cmd) || (HW_RESET_ACTIVATE))
 	}
 	if (ret < 0)
 #else
-	if (i2c_himax_read(ts->client, 0x86, buf, hx_touch_info_size,DEFAULT_RETRY_CNT))
+	ret = i2c_himax_read(ts->client, 0x86, buf, hx_touch_info_size,
+			     DEFAULT_RETRY_CNT);
+	if (ret < 0)
 #endif
 	{
-		E("%s: can't read data from chip!\n", __func__);
+		E("%s: can't read data from chip! ret=%d\n", __func__, ret);
 		goto err_workqueue_out;
 	}
 	else
