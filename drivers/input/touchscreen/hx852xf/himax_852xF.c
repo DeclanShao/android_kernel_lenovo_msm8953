@@ -6813,6 +6813,9 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 	int err = -ENOMEM;
 	struct himax_ts_data *ts;
 	struct himax_i2c_platform_data *pdata;
+	bool pinctrl_initialized = false;
+	bool gpio_power_configured = false;
+	bool input_registered = false;
 
 	//Check I2C functionality
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
@@ -6899,6 +6902,7 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 		E("%s: failed to initialize pinctrl: %d\n", __func__, err);
 		goto err_alloc_dt_pdata_failed;
 	}
+	pinctrl_initialized = true;
 
 	err = himax_gpio_power_config(ts->client, pdata);
 	if (err < 0) {
@@ -6906,6 +6910,7 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 		  __func__, err);
 		goto err_alloc_dt_pdata_failed;
 	}
+	gpio_power_configured = true;
 
 #ifndef CONFIG_OF
 	if (pdata->power) {
@@ -7022,6 +7027,7 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 			__func__, ts->input_dev->name);
 		goto err_input_register_device_failed;
 	}
+	input_registered = true;
 
 #ifdef CONFIG_FB
 	ts->himax_att_wq = create_singlethread_workqueue("HMX_ATT_reuqest");
@@ -7141,7 +7147,10 @@ err_get_intr_bit_failed:
 #endif
 	pinctrl_select_state(ts->pdata->ts_pinctrl,
 					ts->pdata->pinctrl_state_release);
-	input_free_device(ts->input_dev);
+	if (input_registered)
+		input_unregister_device(ts->input_dev);
+	else if (ts->input_dev)
+		input_free_device(ts->input_dev);
 err_input_register_device_failed:
 #ifdef HX_TP_PROC_DIAG
 err_setchannel_failed:
@@ -7165,6 +7174,11 @@ err_alloc_dt_pdata_failed:
 #else
 err_get_platform_data_fail:
 #endif
+	if (pinctrl_initialized)
+		pinctrl_select_state(pdata->ts_pinctrl,
+				     pdata->pinctrl_state_release);
+	if (gpio_power_configured)
+		himax_gpio_power_deconfig(client, pdata);
 	kfree(pdata);
 err_dt_platform_data_fail:
 	kfree(ts);
@@ -7200,16 +7214,21 @@ static int himax852xf_remove(struct i2c_client *client)
 #if defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 	himax_touch_proc_deinit();
 #endif
-wakeup_source_unregister(ts->ts_flash_wake_lock);
-ts->ts_flash_wake_lock = NULL;
+if (ts->ts_flash_wake_lock) {
+		wakeup_source_unregister(ts->ts_flash_wake_lock);
+		ts->ts_flash_wake_lock = NULL;
+	}
 #ifdef HX_SMART_WAKEUP
-		wakeup_source_unregister(ts->ts_SMWP_wake_lock);
-		ts->ts_SMWP_wake_lock = NULL;
+		if (ts->ts_SMWP_wake_lock) {
+			wakeup_source_unregister(ts->ts_SMWP_wake_lock);
+			ts->ts_SMWP_wake_lock = NULL;
+		}
 #endif
 #if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
-		if(pdata->proximity_bytp_enable)
+		if (ts->ts_wake_lock) {
 			wakeup_source_unregister(ts->ts_wake_lock);
-		    ts->ts_wake_lock = NULL;
+			ts->ts_wake_lock = NULL;
+		}
 #endif
 
 
@@ -7227,8 +7246,11 @@ ts->ts_flash_wake_lock = NULL;
 		unregister_early_suspend(&ts->early_suspend);
 #endif
 		pinctrl_select_state(ts->pdata->ts_pinctrl,
-					ts->pdata->pinctrl_state_release);
-		input_free_device(ts->input_dev);
+						ts->pdata->pinctrl_state_release);
+		himax_gpio_power_deconfig(client, ts->pdata);
+		input_unregister_device(ts->input_dev);
+		if (client->dev.of_node)
+			kfree(ts->pdata);
 #ifdef  HX_TP_PROC_FLASH_DUMP
 		destroy_workqueue(ts->flash_wq);
 #endif
