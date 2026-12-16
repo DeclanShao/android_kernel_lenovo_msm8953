@@ -234,7 +234,7 @@
 
 				config {
 					pins = "gpio65";
-					drive-strength = <2>;
+					drive-strength = <16>;
 					bias-pull-up;
 				};
 			};
