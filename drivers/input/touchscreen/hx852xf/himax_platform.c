@@ -15,14 +15,20 @@
 
 #include "himax_platform.h"
 #include <linux/interrupt.h>
+#include <linux/kernel.h>
 
 
+
+#define E(x...) pr_err("[HXTP][ERROR] " x)
 
 #if defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 #define D(x...) printk(KERN_DEBUG "[HXTP] " x)
 #define I(x...) printk(KERN_INFO "[HXTP] " x)
 #define W(x...) printk(KERN_WARNING "[HXTP][WARNING] " x)
-#define E(x...) printk(KERN_ERR "[HXTP][ERROR] " x)
+#else
+#define D(x...) do { } while (0)
+#define I(x...) pr_info("[HXTP] " x)
+#define W(x...) pr_warn("[HXTP][WARNING] " x)
 #endif
 
 int irq_enable_count = 0;
@@ -30,128 +36,147 @@ int irq_enable_count = 0;
 DEFINE_MUTEX(tp_wr_access);
 
 #ifdef QCT
-int i2c_himax_read(struct i2c_client *client, uint8_t command, uint8_t *data, uint8_t length, uint8_t toRetry)
+int i2c_himax_read(struct i2c_client *client, uint8_t command,
+		   uint8_t *data, uint8_t length, uint8_t toRetry)
 {
-	int retry;
-	struct i2c_msg msg[] = {
-		{
-			.addr = client->addr,
-			.flags = 0,
-			.len = 1,
-			.buf = &command,
-		},
-		{
-			.addr = client->addr,
-			.flags = I2C_M_RD,
-			.len = length,
-			.buf = data,
-		}
-	};
+	int retry, ret = -EIO;
+	struct i2c_msg msg[2];
+
+	if (!client || !data || !length || !toRetry)
+		return -EINVAL;
+
+	msg[0].addr = client->addr;
+	msg[0].flags = 0;
+	msg[0].len = 1;
+	msg[0].buf = &command;
+	msg[1].addr = client->addr;
+	msg[1].flags = I2C_M_RD;
+	msg[1].len = length;
+	msg[1].buf = data;
 
 	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 2) == 2)
-			break;
-		msleep(10);
-	}
-	if (retry == toRetry) {
-		E("%s: i2c_read_block retry over %d\n",
-			__func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+		ret = i2c_transfer(client->adapter, msg, ARRAY_SIZE(msg));
+		if (ret == ARRAY_SIZE(msg))
+			return 0;
 
+		if (ret >= 0)
+			ret = -EIO;
+
+		if (retry + 1 < toRetry)
+			msleep(10);
+	}
+
+	dev_err(&client->dev, "%s: read 0x%02x failed: %d\n",
+		__func__, command, ret);
+	return ret;
 }
 
-int i2c_himax_write(struct i2c_client *client, uint8_t command, uint8_t *data, uint8_t length, uint8_t toRetry)
+int i2c_himax_write(struct i2c_client *client, uint8_t command,
+		    uint8_t *data, uint8_t length, uint8_t toRetry)
 {
-	int retry/*, loop_i*/;
-	uint8_t buf[length + 1];
+	int retry, ret = -EIO;
+	uint8_t buf[256];
+	struct i2c_msg msg;
 
-	struct i2c_msg msg[] = {
-		{
-			.addr = client->addr,
-			.flags = 0,
-			.len = length + 1,
-			.buf = buf,
-		}
-	};
+	if (!client || (!data && length) || !toRetry)
+		return -EINVAL;
+
+	msg.addr = client->addr;
+	msg.flags = 0;
+	msg.len = length + 1;
+	msg.buf = buf;
 
 	buf[0] = command;
-	memcpy(buf+1, data, length);
-	
+	if (length)
+		memcpy(&buf[1], data, length);
+
 	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 1) == 1)
-			break;
-		msleep(10);
+		ret = i2c_transfer(client->adapter, &msg, 1);
+		if (ret == 1)
+			return 0;
+
+		if (ret >= 0)
+			ret = -EIO;
+
+		if (retry + 1 < toRetry)
+			msleep(10);
 	}
 
-	if (retry == toRetry) {
-		E("%s: i2c_write_block retry over %d\n",
-			__func__, toRetry);
-		return -EIO;
-	}
-	return 0;
-
+	dev_err(&client->dev, "%s: write 0x%02x failed: %d\n",
+		__func__, command, ret);
+	return ret;
 }
 
-int i2c_himax_read_command(struct i2c_client *client, uint8_t length, uint8_t *data, uint8_t *readlength, uint8_t toRetry)
+int i2c_himax_read_command(struct i2c_client *client, uint8_t length,
+			   uint8_t *data, uint8_t *readlength,
+			   uint8_t toRetry)
 {
-	int retry;
-	struct i2c_msg msg[] = {
-		{
-		.addr = client->addr,
-		.flags = I2C_M_RD,
-		.len = length,
-		.buf = data,
-		}
-	};
+	int retry, ret = -EIO;
+	struct i2c_msg msg;
+
+	if (!client || !data || !length || !toRetry)
+		return -EINVAL;
+
+	msg.addr = client->addr;
+	msg.flags = I2C_M_RD;
+	msg.len = length;
+	msg.buf = data;
 
 	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 1) == 1)
-			break;
-		msleep(10);
+		ret = i2c_transfer(client->adapter, &msg, 1);
+		if (ret == 1) {
+			if (readlength)
+				*readlength = length;
+			return 0;
+		}
+
+		if (ret >= 0)
+			ret = -EIO;
+
+		if (retry + 1 < toRetry)
+			msleep(10);
 	}
-	if (retry == toRetry) {
-		E("%s: i2c_read_block retry over %d\n",
-		       __func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+
+	dev_err(&client->dev, "%s: read command failed: %d\n",
+		__func__, ret);
+	return ret;
 }
 
-int i2c_himax_write_command(struct i2c_client *client, uint8_t command, uint8_t toRetry)
+int i2c_himax_write_command(struct i2c_client *client, uint8_t command,
+			    uint8_t toRetry)
 {
 	return i2c_himax_write(client, command, NULL, 0, toRetry);
 }
 
-int i2c_himax_master_write(struct i2c_client *client, uint8_t *data, uint8_t length, uint8_t toRetry)
+int i2c_himax_master_write(struct i2c_client *client, uint8_t *data,
+			   uint8_t length, uint8_t toRetry)
 {
-	int retry/*, loop_i*/;
-	uint8_t buf[length];
+	int retry, ret = -EIO;
+	struct i2c_msg msg;
 
-	struct i2c_msg msg[] = {
-		{
-			.addr = client->addr,
-			.flags = 0,
-			.len = length,
-			.buf = buf,
-		}
-	};
+	if (!client || !data || !length || !toRetry)
+		return -EINVAL;
 
-	memcpy(buf, data, length);
-	
+	msg.addr = client->addr;
+	msg.flags = 0;
+	msg.len = length;
+	msg.buf = data;
+
 	for (retry = 0; retry < toRetry; retry++) {
-		if (i2c_transfer(client->adapter, msg, 1) == 1)
-			break;
-		msleep(10);
+		ret = i2c_transfer(client->adapter, &msg, 1);
+		if (ret == 1)
+			return 0;
+
+		if (ret >= 0)
+			ret = -EIO;
+
+		if (retry + 1 < toRetry)
+			msleep(10);
 	}
 
-	if (retry == toRetry) {
-		E("%s: i2c_write_block retry over %d\n",
-		       __func__, toRetry);
-		return -EIO;
-	}
-	return 0;
+	dev_err(&client->dev, "%s: master write failed: %d\n",
+		__func__, ret);
+	return ret;
 }
 
 void himax_int_enable(int irqnum, int enable)
@@ -423,6 +448,7 @@ int himax_gpio_power_config(struct i2c_client *client,struct himax_i2c_platform_
 		}
 	}
 	msleep(20);
+	pdata->gpio_power_configured = true;
 	return 0;
 	
 err_gpio_irq_req:
@@ -443,7 +469,10 @@ return error;
 #else
 static int reg_set_optimum_mode_check(struct regulator *reg, int load_uA)
 {
-	return (regulator_count_voltages(reg) > 0) ?
+	if (!reg)
+		return -EINVAL;
+
+	return regulator_count_voltages(reg) > 0 ?
 		regulator_set_load(reg, load_uA) : 0;
 }
 
@@ -451,141 +480,206 @@ static int himax_power_on(struct himax_i2c_platform_data *pdata, bool on)
 {
 	int rc;
 
-	if (on == false)
-		goto power_off;
+	if (!pdata->vcc_i2c)
+		return -EINVAL;
 
-
-		rc = reg_set_optimum_mode_check(pdata->vcc_i2c, HX_I2C_LOAD_UA);
-		if (rc < 0) {
-			E("Regulator vcc_i2c set_opt failed rc=%d\n", rc);
-			//goto error_reg_opt_i2c;
-		}
-
-		rc = regulator_enable(pdata->vcc_i2c);
-		if (rc) {
-			E("Regulator vcc_i2c enable failed rc=%d\n", rc);
-			//goto error_reg_en_vcc_i2c;
-		}
-	
-
-	msleep(130);
-
-	return 0;
-
-power_off:
+	if (!on) {
+		rc = regulator_disable(pdata->vcc_i2c);
+		if (rc)
+			E("Regulator vcc_i2c disable failed rc=%d\n", rc);
 
 		reg_set_optimum_mode_check(pdata->vcc_i2c, 0);
-		regulator_disable(pdata->vcc_i2c);
-	msleep(50);
-	return 0;
+		msleep(50);
+		return rc;
+	}
 
+	rc = reg_set_optimum_mode_check(pdata->vcc_i2c, HX_I2C_LOAD_UA);
+	if (rc < 0) {
+		E("Regulator vcc_i2c set_load failed rc=%d\n", rc);
+		return rc;
+	}
+
+	rc = regulator_enable(pdata->vcc_i2c);
+	if (rc) {
+		E("Regulator vcc_i2c enable failed rc=%d\n", rc);
+		reg_set_optimum_mode_check(pdata->vcc_i2c, 0);
+		return rc;
+	}
+
+	msleep(130);
+	return 0;
 }
 
-static int himax_regulator_configure(struct i2c_client *client,struct himax_i2c_platform_data *pdata, bool on)
+static int himax_regulator_configure(struct i2c_client *client,
+				     struct himax_i2c_platform_data *pdata,
+				     bool on)
 {
 	int rc;
 
-	if (on == false)
-		goto hw_shutdown;
-
+	if (!on) {
+		if (!IS_ERR_OR_NULL(pdata->vcc_i2c)) {
+			if (regulator_count_voltages(pdata->vcc_i2c) > 0)
+				regulator_set_voltage(pdata->vcc_i2c, 0,
+						      HX_I2C_VTG_MAX_UV);
+			regulator_put(pdata->vcc_i2c);
+			pdata->vcc_i2c = NULL;
+		}
+		return 0;
+	}
 
 	pdata->vcc_i2c = regulator_get(&client->dev, "vcc_i2c");
 	if (IS_ERR(pdata->vcc_i2c)) {
 		rc = PTR_ERR(pdata->vcc_i2c);
-		E("Regulator get failed rc=%d\n",	rc);
-		//goto error_get_vtg_i2c;
+		pdata->vcc_i2c = NULL;
+		E("Regulator get vcc_i2c failed rc=%d\n", rc);
+		return rc;
 	}
+
 	if (regulator_count_voltages(pdata->vcc_i2c) > 0) {
 		rc = regulator_set_voltage(pdata->vcc_i2c,
-			HX_I2C_VTG_MIN_UV, HX_I2C_VTG_MAX_UV);
+					   HX_I2C_VTG_MIN_UV,
+					   HX_I2C_VTG_MAX_UV);
 		if (rc) {
-			E("regulator set_vtg failed rc=%d\n", rc);
-			//goto error_set_vtg_i2c;
+			E("Regulator vcc_i2c set_voltage failed rc=%d\n", rc);
+			regulator_put(pdata->vcc_i2c);
+			pdata->vcc_i2c = NULL;
+			return rc;
 		}
 	}
 
-
-return 0;
-
-
-hw_shutdown:
-		if (regulator_count_voltages(pdata->vcc_i2c) > 0)
-			regulator_set_voltage(pdata->vcc_i2c, 0,
-						HX_I2C_VTG_MAX_UV);
-		regulator_put(pdata->vcc_i2c);
-	
-	return 0;	
-
-
+	return 0;
 }
 
-int himax_gpio_power_config(struct i2c_client *client,struct himax_i2c_platform_data *pdata)
+int himax_gpio_power_config(struct i2c_client *client,
+			    struct himax_i2c_platform_data *pdata)
 {
-	int error=0;
-	//int rc;
-	error = himax_regulator_configure(client, pdata, true);
+	int error;
 
-	if (pdata->gpio_reset >= 0) {
+	error = himax_regulator_configure(client, pdata, true);
+	if (error)
+		return error;
+
+	if (gpio_is_valid(pdata->gpio_reset)) {
 		error = gpio_request(pdata->gpio_reset, "himax-reset");
-		if (error < 0){
-				E("%s: request reset pin failed\n", __func__);
-				return error;
+		if (error) {
+			E("%s: request reset GPIO %d failed: %d\n",
+			  __func__, pdata->gpio_reset, error);
+			goto err_regulator;
 		}
+
 		error = gpio_direction_output(pdata->gpio_reset, 0);
 		if (error) {
-			E("unable to set direction for gpio [%d]\n",
-				pdata->gpio_reset);
-			return error;
+			E("Set reset GPIO %d low failed: %d\n",
+			  pdata->gpio_reset, error);
+			goto err_reset_gpio;
 		}
 	}
-	if (pdata->gpio_3v3_en >= 0) {
+
+	if (gpio_is_valid(pdata->gpio_3v3_en)) {
 		error = gpio_request(pdata->gpio_3v3_en, "himax-3v3_en");
-		if (error < 0) {
-				E("%s: request 3v3_en pin failed\n", __func__);
-				return error;
-			}
-		gpio_direction_output(pdata->gpio_3v3_en, 1);
-		I("3v3_en pin =%d\n", gpio_get_value(pdata->gpio_3v3_en));
+		if (error) {
+			E("%s: request 3.3V enable GPIO %d failed: %d\n",
+			  __func__, pdata->gpio_3v3_en, error);
+			goto err_reset_gpio;
+		}
+
+		error = gpio_direction_output(pdata->gpio_3v3_en, 1);
+		if (error) {
+			E("Set 3.3V enable GPIO %d high failed: %d\n",
+			  pdata->gpio_3v3_en, error);
+			goto err_3v3_gpio;
+		}
 	}
+
 	error = himax_power_on(pdata, true);
+	if (error)
+		goto err_3v3_gpio;
 
-	if (error) {
-		E("Failed to power on hardware\n");
-		//goto err_gpio_reset_req;
+	if (!gpio_is_valid(pdata->gpio_irq)) {
+		E("IRQ GPIO is not valid\n");
+		error = -EINVAL;
+		goto err_power;
 	}
 
-	
-	if (gpio_is_valid(pdata->gpio_irq)) {
-	/* configure touchscreen irq gpio */
 	error = gpio_request(pdata->gpio_irq, "himax_gpio_irq");
 	if (error) {
-			E("unable to request gpio [%d]\n",pdata->gpio_irq);
-			return error;
-		}
-		error = gpio_direction_input(pdata->gpio_irq);
-		if (error) {
-			E("unable to set direction for gpio [%d]\n",pdata->gpio_irq);
-			return error;
-		}
-		client->irq = gpio_to_irq(pdata->gpio_irq);
-	} else {
-		E("irq gpio not provided\n");
-		return error;
+		E("Request IRQ GPIO %d failed: %d\n",
+		  pdata->gpio_irq, error);
+		goto err_power;
+	}
+
+	error = gpio_direction_input(pdata->gpio_irq);
+	if (error) {
+		E("Set IRQ GPIO %d input failed: %d\n",
+		  pdata->gpio_irq, error);
+		goto err_irq_gpio;
+	}
+
+	client->irq = gpio_to_irq(pdata->gpio_irq);
+	if (client->irq < 0) {
+		error = client->irq;
+		E("Convert IRQ GPIO %d failed: %d\n",
+		  pdata->gpio_irq, error);
+		goto err_irq_gpio;
 	}
 
 	msleep(20);
-	if (pdata->gpio_reset >= 0) {
+	if (gpio_is_valid(pdata->gpio_reset)) {
 		error = gpio_direction_output(pdata->gpio_reset, 1);
 		if (error) {
-			E("unable to set direction for gpio [%d]\n",
-				pdata->gpio_reset);
-				return error;
+			E("Set reset GPIO %d high failed: %d\n",
+			  pdata->gpio_reset, error);
+			goto err_irq_gpio;
 		}
 	}
-
 	msleep(20);
-	
-return error;
+	pdata->gpio_power_configured = true;
+
+	return 0;
+
+err_irq_gpio:
+	gpio_free(pdata->gpio_irq);
+err_power:
+	himax_power_on(pdata, false);
+err_3v3_gpio:
+	if (gpio_is_valid(pdata->gpio_3v3_en)) {
+		gpio_set_value(pdata->gpio_3v3_en, 0);
+		gpio_free(pdata->gpio_3v3_en);
+	}
+err_reset_gpio:
+	if (gpio_is_valid(pdata->gpio_reset))
+		gpio_free(pdata->gpio_reset);
+err_regulator:
+	himax_regulator_configure(client, pdata, false);
+	return error;
+}
+void himax_gpio_power_deconfig(struct i2c_client *client,
+			       struct himax_i2c_platform_data *pdata)
+{
+	if (!pdata || !pdata->gpio_power_configured)
+		return;
+
+	/* Keep GPIO ownership until the controller power rails are disabled. */
+	himax_power_on(pdata, false);
+
+	if (gpio_is_valid(pdata->gpio_reset)) {
+		gpio_direction_output(pdata->gpio_reset, 0);
+		gpio_free(pdata->gpio_reset);
+	}
+	if (gpio_is_valid(pdata->gpio_3v3_en)) {
+		gpio_set_value(pdata->gpio_3v3_en, 0);
+		gpio_free(pdata->gpio_3v3_en);
+	}
+	if (gpio_is_valid(pdata->gpio_irq))
+		gpio_free(pdata->gpio_irq);
+
+	pdata->gpio_reset = -EINVAL;
+	pdata->gpio_3v3_en = -EINVAL;
+	pdata->gpio_irq = -EINVAL;
+	client->irq = 0;
+
+	himax_regulator_configure(client, pdata, false);
+	pdata->gpio_power_configured = false;
 }
 
 #endif

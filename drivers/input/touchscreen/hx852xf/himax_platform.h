@@ -94,6 +94,7 @@ struct himax_i2c_platform_data {
 	int gpio_irq;
 	int gpio_reset;
 	int gpio_3v3_en;
+	bool gpio_power_configured;
 	int (*power)(int on);
 	void (*reset)(void);
 	struct himax_virtual_key *virtual_key;
@@ -137,5 +138,6 @@ extern void himax_rst_gpio_set(int pinnum, uint8_t value);
 extern uint8_t himax_int_gpio_read(int pinnum);
 
 extern int himax_gpio_power_config(struct i2c_client *client,struct himax_i2c_platform_data *pdata);
+extern void himax_gpio_power_deconfig(struct i2c_client *client, struct himax_i2c_platform_data *pdata);
 
 #endif

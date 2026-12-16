@@ -1018,6 +1018,7 @@ static int himax_config_reg_write(struct i2c_client *client, uint8_t StartAddr, 
 void himax_touch_information(void)
 {
 	char data[12] = {0};
+	int panel_id = READ_ONCE(panel_id_ret);
 	
 	I("%s:IC_TYPE =%d\n", __func__,IC_TYPE);
 	
@@ -1214,10 +1215,10 @@ void himax_touch_information(void)
 			i2c_himax_master_write(private_ts->client, &data[0],2,DEFAULT_RETRY_CNT);
 			msleep(10);
 			I("%s:HX_RX_NUM =%d,HX_TX_NUM =%d,HX_MAX_PT=%d \n", __func__,HX_RX_NUM,HX_TX_NUM,HX_MAX_PT);
-if(panel_id_ret == 0){
+if (panel_id == 0) {
 			HX_RX_NUM				= 38;
 			HX_TX_NUM				= 24;
-}else if(panel_id_ret == 1)
+} else if (panel_id == 1)
 {
 			HX_RX_NUM				= 40;
 			HX_TX_NUM				= 25;
@@ -1336,7 +1337,14 @@ static int i_update_FW(void)
 	unsigned char* ImageBuffer = i_CTPM_FW;
 	unsigned char* ImageBuffer_2 = i_CTPM_FW_2;
 	int fullFileLength = sizeof(i_CTPM_FW); 
-	int fullFileLength_2 = sizeof(i_CTPM_FW_2); 
+	int fullFileLength_2 = sizeof(i_CTPM_FW_2);
+	int panel_id = READ_ONCE(panel_id_ret);
+
+	if (panel_id != 0 && panel_id != 1) {
+		E("%s: panel identity is not ready (id=%d), skip firmware update\n",
+		  __func__, panel_id);
+		return 0;
+	}
 	//I("IMAGE FW_VER=%x,%x.\n",i_CTPM_FW[FW_VER_MAJ_FLASH_ADDR],i_CTPM_FW[FW_VER_MIN_FLASH_ADDR]);
 	//I("IMAGE CFG_VER=%x.\n",i_CTPM_FW[FW_CFG_VER_FLASH_ADDR]);
 	//I("IMAGE FW_VER=%x,%x.\n",i_CTPM_FW_2[FW_VER_MAJ_FLASH_ADDR],i_CTPM_FW_2[FW_VER_MIN_FLASH_ADDR]);
@@ -1350,7 +1358,7 @@ static int i_update_FW(void)
 
 	i2c_himax_write_command(i2c_client_point, 0x80, DEFAULT_RETRY_CNT);
 	msleep(50);
-	if (1 == panel_id_ret)
+	if (1 == panel_id)
 	{
 		if(( private_ts->vendor_fw_ver_H < i_CTPM_FW_2[FW_VER_MAJ_FLASH_ADDR] )
 			|| ( private_ts->vendor_fw_ver_L < i_CTPM_FW_2[FW_VER_MIN_FLASH_ADDR] )
@@ -1382,7 +1390,7 @@ static int i_update_FW(void)
 			return 0;
 		}
 
-	}else if(panel_id_ret == 0){
+	} else if (panel_id == 0) {
 		if(( private_ts->vendor_fw_ver_H < i_CTPM_FW[FW_VER_MAJ_FLASH_ADDR] )
 			|| ( private_ts->vendor_fw_ver_L < i_CTPM_FW[FW_VER_MIN_FLASH_ADDR] )
 			|| ( private_ts->vendor_config_ver < i_CTPM_FW[FW_CFG_VER_FLASH_ADDR])
@@ -2656,6 +2664,7 @@ inline void himax_ts_work(void)
 	uint16_t finger_pressed;
 	uint8_t finger_on = 0;
 	int32_t loop_i;
+	int i;
 	unsigned char check_sum_cal = 0;
 	int RawDataLen = 0;
 	int raw_cnt_max ;
@@ -2674,7 +2683,6 @@ inline void himax_ts_work(void)
 	uint8_t *mutual_data;
 	uint8_t *self_data;
 	uint8_t diag_cmd;
-	int  	i;
 	int 	mul_num;
 	int 	self_num;
 	int 	index = 0;
@@ -3616,6 +3624,8 @@ static void himax_fb_register(struct work_struct *work)
 	ret = fb_register_client(&ts->fb_notif);
 	if (ret)
 		E(" Unable to register fb_notifier: %d\n", ret);
+	else
+		ts->fb_notifier_registered = true;
 }
 #endif
 
@@ -6765,56 +6775,74 @@ static int himax_pinctrl_init(struct himax_i2c_platform_data *pdata)
 	/* Get pinctrl if target uses pinctrl */
 	pdata->ts_pinctrl = devm_pinctrl_get(&(i2c_client_point->dev));
 	if (IS_ERR_OR_NULL(pdata->ts_pinctrl)) {
-		retval = PTR_ERR(pdata->ts_pinctrl);
-		dev_dbg(&i2c_client_point->dev,
-			"Target does not use pinctrl %d\n", retval);
-		goto err_pinctrl_get;
+		retval = pdata->ts_pinctrl ? PTR_ERR(pdata->ts_pinctrl) : -EINVAL;
+		dev_err(&i2c_client_point->dev,
+			"Failed to get pinctrl: %d\n", retval);
+		return retval;
 	}
 	
 	pdata->pinctrl_state_active
 		= pinctrl_lookup_state(pdata->ts_pinctrl,
 				PINCTRL_STATE_ACTIVE);
 	if (IS_ERR_OR_NULL(pdata->pinctrl_state_active)) {
-		retval = PTR_ERR(pdata->pinctrl_state_active);
+		retval = pdata->pinctrl_state_active ? PTR_ERR(pdata->pinctrl_state_active) : -EINVAL;
 		dev_err(&(i2c_client_point->dev),
 			"Can not lookup %s pinstate %d\n",
 			PINCTRL_STATE_ACTIVE, retval);
-		goto err_pinctrl_lookup;
+		return retval;
 	}
 	
 	pdata->pinctrl_state_suspend
 		= pinctrl_lookup_state(pdata->ts_pinctrl,
 			PINCTRL_STATE_SUSPEND);
 	if (IS_ERR_OR_NULL(pdata->pinctrl_state_suspend)) {
-		retval = PTR_ERR(pdata->pinctrl_state_suspend);
+		retval = pdata->pinctrl_state_suspend ? PTR_ERR(pdata->pinctrl_state_suspend) : -EINVAL;
 		dev_err(&(i2c_client_point->dev),
 			"Can not lookup %s pinstate %d\n",
 			PINCTRL_STATE_SUSPEND, retval);
-		goto err_pinctrl_lookup;
+		return retval;
 	}
 	
 	pdata->pinctrl_state_release
 		= pinctrl_lookup_state(pdata->ts_pinctrl,
 			PINCTRL_STATE_RELEASE);
 	if (IS_ERR_OR_NULL(pdata->pinctrl_state_release)) {
-		retval = PTR_ERR(pdata->pinctrl_state_release);
-		dev_dbg(&(i2c_client_point->dev),
-			"Can not lookup %s pinstate %d\n",
+		retval = pdata->pinctrl_state_release ? PTR_ERR(pdata->pinctrl_state_release) : -EINVAL;
+		dev_err(&i2c_client_point->dev,
+			"Can not lookup %s pinstate: %d\n",
 			PINCTRL_STATE_RELEASE, retval);
+		return retval;
 	}
-	pinctrl_select_state(pdata->ts_pinctrl,
-				pdata->pinctrl_state_active);
-err_pinctrl_get:
-err_pinctrl_lookup:	
-	return 0;
+
+	retval = pinctrl_select_state(pdata->ts_pinctrl,
+				     pdata->pinctrl_state_active);
+	if (retval)
+		dev_err(&i2c_client_point->dev,
+			"Failed to select %s pinstate: %d\n",
+			PINCTRL_STATE_ACTIVE, retval);
+
+	return retval;
 
 }
 
 static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_id *id)
 {
 	int err = -ENOMEM;
+	int panel_id;
 	struct himax_ts_data *ts;
 	struct himax_i2c_platform_data *pdata;
+
+	panel_id = READ_ONCE(panel_id_ret);
+	if (panel_id < 0) {
+		dev_dbg(&client->dev,
+			"Panel identity is not ready; defer Himax probe\n");
+		return -EPROBE_DEFER;
+	}
+	if (panel_id > 1) {
+		dev_err(&client->dev,
+			"Unsupported panel identity: %d\n", panel_id);
+		return -ENODEV;
+	}
 
 	//Check I2C functionality
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
@@ -6896,10 +6924,18 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 #ifdef HX_RST_PIN_FUNC
 	ts->rst_gpio = pdata->gpio_reset;
 #endif
-	himax_pinctrl_init(pdata);
-	pinctrl_select_state(pdata->ts_pinctrl,
-					pdata->pinctrl_state_active);
-	himax_gpio_power_config(ts->client, pdata);
+	err = himax_pinctrl_init(pdata);
+	if (err < 0) {
+		E("%s: failed to initialize pinctrl: %d\n", __func__, err);
+		goto err_alloc_dt_pdata_failed;
+	}
+
+	err = himax_gpio_power_config(ts->client, pdata);
+	if (err < 0) {
+		E("%s: failed to configure touchscreen GPIO/power: %d\n",
+		  __func__, err);
+		goto err_alloc_dt_pdata_failed;
+	}
 
 #ifndef CONFIG_OF
 	if (pdata->power) {
@@ -7012,10 +7048,11 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 
 	err = himax_input_register(ts);
 	if (err) {
-		E("%s: Unable to register %s input device\n",
-			__func__, ts->input_dev->name);
+		E("%s: Unable to register input device: %d\n",
+		  __func__, err);
 		goto err_input_register_device_failed;
 	}
+	ts->input_registered = true;
 
 #ifdef CONFIG_FB
 	ts->himax_att_wq = create_singlethread_workqueue("HMX_ATT_reuqest");
@@ -7048,29 +7085,29 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 #endif
 
 #if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
-	if(pdata->proximity_bytp_enable)
-	ts->ts_wake_lock = wakeup_source_register(NULL, HIMAX852xf_NAME);
+	if (pdata->proximity_bytp_enable)
+		ts->ts_wake_lock = wakeup_source_register(NULL, "himax_ts");
 
-	if (!ts->ts_wake_lock) {
-        err = -ENOMEM;
-        goto err_register_interrupt_failed;
-    }
+	if (pdata->proximity_bytp_enable && !ts->ts_wake_lock) {
+		err = -ENOMEM;
+		goto err_register_wakeup_failed;
+	}
 #endif
 #ifdef HX_SMART_WAKEUP
-	ts->SMWP_enable=0;
-	ts->ts_SMWP_wake_lock = wakeup_source_register(NULL, HIMAX852xf_NAME);
+	ts->SMWP_enable = 0;
+	ts->ts_SMWP_wake_lock = wakeup_source_register(NULL, "himax_smwp");
 
 	if (!ts->ts_SMWP_wake_lock) {
-        err = -ENOMEM;
-        goto err_register_interrupt_failed;
-    }
+		err = -ENOMEM;
+		goto err_register_wakeup_failed;
+	}
 #endif
-    ts->ts_flash_wake_lock = wakeup_source_register(NULL, HIMAX852xf_NAME);
+	ts->ts_flash_wake_lock = wakeup_source_register(NULL, "himax_flash");
 
 	if (!ts->ts_flash_wake_lock) {
-        err = -ENOMEM;
-        goto err_register_interrupt_failed;
-    }
+		err = -ENOMEM;
+		goto err_register_wakeup_failed;
+	}
 
 #if defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 	himax_touch_proc_init();
@@ -7101,52 +7138,86 @@ if(ts->irq_enabled){
 		himax_int_enable(ts->client->irq,0);
 		free_irq(ts->client->irq, ts);
 	}
-if (!ts->use_irq){
+if (!ts->use_irq) {
 		hrtimer_cancel(&ts->timer);
-		destroy_workqueue(ts->himax_wq);
+		if (ts->himax_wq) {
+			destroy_workqueue(ts->himax_wq);
+			ts->himax_wq = NULL;
+		}
 	}
 #if defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 	himax_touch_proc_deinit();
 #endif
-wakeup_source_unregister(ts->ts_flash_wake_lock);
-ts->ts_flash_wake_lock = NULL;
-#ifdef HX_SMART_WAKEUP
-	wakeup_source_unregister(ts->ts_SMWP_wake_lock);
-	ts->ts_SMWP_wake_lock = NULL;
-#endif
-#if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
-	if(pdata->proximity_bytp_enable)
-		wakeup_source_unregister(ts->ts_wake_lock);
-	    ts->ts_wake_lock = NULL;
-#endif
+err_register_wakeup_failed:
 #ifdef  HX_CHIP_STATUS_MONITOR
-	cancel_delayed_work_sync(&ts->himax_chip_monitor);
-	destroy_workqueue(ts->himax_chip_monitor_wq);
+	if (ts->himax_chip_monitor_wq) {
+		cancel_delayed_work_sync(&ts->himax_chip_monitor);
+		destroy_workqueue(ts->himax_chip_monitor_wq);
+		ts->himax_chip_monitor_wq = NULL;
+	}
 err_create_chip_monitor_wq_failed:
 #endif
 #ifdef CONFIG_FB
-	cancel_delayed_work_sync(&ts->work_att);
-	destroy_workqueue(ts->himax_att_wq);
-	if (fb_unregister_client(&ts->fb_notif))
+	if (ts->himax_att_wq) {
+		cancel_delayed_work_sync(&ts->work_att);
+		destroy_workqueue(ts->himax_att_wq);
+		ts->himax_att_wq = NULL;
+	}
+	if (ts->fb_notifier_registered) {
+		if (fb_unregister_client(&ts->fb_notif))
 			I("Error occurred while unregistering fb_notifier.\n");
+		ts->fb_notifier_registered = false;
+	}
 err_get_intr_bit_failed:
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	unregister_early_suspend(&ts->early_suspend);
 #endif
-	pinctrl_select_state(ts->pdata->ts_pinctrl,
-					ts->pdata->pinctrl_state_release);
-	input_free_device(ts->input_dev);
+#ifdef HX_TP_PROC_FLASH_DUMP
+if (ts->flash_wq) {
+	cancel_work_sync(&ts->flash_work);
+	destroy_workqueue(ts->flash_wq);
+	ts->flash_wq = NULL;
+}
+#endif
+if (ts->ts_flash_wake_lock)
+	wakeup_source_unregister(ts->ts_flash_wake_lock);
+ts->ts_flash_wake_lock = NULL;
+#ifdef HX_SMART_WAKEUP
+	if (ts->ts_SMWP_wake_lock)
+		wakeup_source_unregister(ts->ts_SMWP_wake_lock);
+	ts->ts_SMWP_wake_lock = NULL;
+#endif
+#if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
+	if (pdata->proximity_bytp_enable && ts->ts_wake_lock)
+		wakeup_source_unregister(ts->ts_wake_lock);
+	ts->ts_wake_lock = NULL;
+#endif
 err_input_register_device_failed:
+	if (ts->input_dev) {
+		if (ts->input_registered)
+			input_unregister_device(ts->input_dev);
+		else
+			input_free_device(ts->input_dev);
+		ts->input_dev = NULL;
+	}
+	if (pdata && pdata->ts_pinctrl && pdata->pinctrl_state_release)
+		pinctrl_select_state(pdata->ts_pinctrl,
+				    pdata->pinctrl_state_release);
 #ifdef HX_TP_PROC_DIAG
 err_setchannel_failed:
 #endif
 err_detect_failed:
-
+#ifdef HX_TP_PROC_FLASH_DUMP
+	if (ts->flash_wq) {
+		cancel_work_sync(&ts->flash_work);
+		destroy_workqueue(ts->flash_wq);
+		ts->flash_wq = NULL;
+	}
+#endif
 #ifndef HX_AUTO_UPDATE_FW
 err_FW_CRC_failed:
-#ifdef  HX_TP_PROC_FLASH_DUMP
-	destroy_workqueue(ts->flash_wq);
 #endif
+#ifdef HX_TP_PROC_FLASH_DUMP
 err_create_flash_wq_failed:
 #endif
 err_ic_package_failed:
@@ -7159,8 +7230,16 @@ err_alloc_dt_pdata_failed:
 #else
 err_get_platform_data_fail:
 #endif
+	himax_gpio_power_deconfig(client, pdata);
+	if (private_ts == ts)
+		private_ts = NULL;
+	if (lct_pdata == pdata)
+		lct_pdata = NULL;
 	kfree(pdata);
 err_dt_platform_data_fail:
+	i2c_set_clientdata(client, NULL);
+	if (i2c_client_point == client)
+		i2c_client_point = NULL;
 	kfree(ts);
 
 err_alloc_data_failed:
@@ -7182,50 +7261,92 @@ err_check_functionality_failed:
 static int himax852xf_remove(struct i2c_client *client)
 {
 	struct himax_ts_data *ts = i2c_get_clientdata(client);
+	struct himax_i2c_platform_data *pdata;
+
+	if (!ts)
+		return 0;
+	pdata = ts->pdata;
 
 	if(ts->irq_enabled){
 		himax_int_enable(ts->client->irq,0);
 			free_irq(ts->client->irq, ts);
 	}
-	if (!ts->use_irq){
-			hrtimer_cancel(&ts->timer);
+	if (!ts->use_irq) {
+		hrtimer_cancel(&ts->timer);
+		if (ts->himax_wq) {
 			destroy_workqueue(ts->himax_wq);
+			ts->himax_wq = NULL;
 		}
+	}
 #if defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 	himax_touch_proc_deinit();
 #endif
-wakeup_source_unregister(ts->ts_flash_wake_lock);
-ts->ts_flash_wake_lock = NULL;
-#ifdef HX_SMART_WAKEUP
-		wakeup_source_unregister(ts->ts_SMWP_wake_lock);
-		ts->ts_SMWP_wake_lock = NULL;
-#endif
-#if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
-		if(pdata->proximity_bytp_enable)
-			wakeup_source_unregister(ts->ts_wake_lock);
-		    ts->ts_wake_lock = NULL;
-#endif
 
 
-#ifdef HX_CHIP_STATUS_MONITOR	
-		cancel_delayed_work_sync(&ts->himax_chip_monitor);
-	destroy_workqueue(ts->himax_chip_monitor_wq);
+
+#ifdef HX_CHIP_STATUS_MONITOR
+		if (ts->himax_chip_monitor_wq) {
+			cancel_delayed_work_sync(&ts->himax_chip_monitor);
+			destroy_workqueue(ts->himax_chip_monitor_wq);
+			ts->himax_chip_monitor_wq = NULL;
+		}
 #endif
 #ifdef CONFIG_FB
-		cancel_delayed_work_sync(&ts->work_att);
-		destroy_workqueue(ts->himax_att_wq);
+		if (ts->himax_att_wq) {
+			cancel_delayed_work_sync(&ts->work_att);
+			destroy_workqueue(ts->himax_att_wq);
+			ts->himax_att_wq = NULL;
+		}
 
-		if (fb_unregister_client(&ts->fb_notif))
-			I("Error occurred while unregistering fb_notifier.\n");
+		if (ts->fb_notifier_registered) {
+			if (fb_unregister_client(&ts->fb_notif))
+				I("Error occurred while unregistering fb_notifier.\n");
+			ts->fb_notifier_registered = false;
+		}
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 		unregister_early_suspend(&ts->early_suspend);
 #endif
-		pinctrl_select_state(ts->pdata->ts_pinctrl,
-					ts->pdata->pinctrl_state_release);
-		input_free_device(ts->input_dev);
-#ifdef  HX_TP_PROC_FLASH_DUMP
-		destroy_workqueue(ts->flash_wq);
+#ifdef HX_TP_PROC_FLASH_DUMP
+		if (ts->flash_wq) {
+			cancel_work_sync(&ts->flash_work);
+			destroy_workqueue(ts->flash_wq);
+			ts->flash_wq = NULL;
+		}
 #endif
+		if (ts->ts_flash_wake_lock)
+			wakeup_source_unregister(ts->ts_flash_wake_lock);
+		ts->ts_flash_wake_lock = NULL;
+#ifdef HX_SMART_WAKEUP
+		if (ts->ts_SMWP_wake_lock)
+			wakeup_source_unregister(ts->ts_SMWP_wake_lock);
+		ts->ts_SMWP_wake_lock = NULL;
+#endif
+#if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
+		if (pdata && pdata->proximity_bytp_enable && ts->ts_wake_lock)
+			wakeup_source_unregister(ts->ts_wake_lock);
+		ts->ts_wake_lock = NULL;
+#endif
+		if (ts->input_dev) {
+			if (ts->input_registered)
+				input_unregister_device(ts->input_dev);
+			else
+				input_free_device(ts->input_dev);
+			ts->input_dev = NULL;
+		}
+		if (pdata && pdata->ts_pinctrl && pdata->pinctrl_state_release)
+			pinctrl_select_state(pdata->ts_pinctrl,
+					    pdata->pinctrl_state_release);
+
+		if (pdata)
+			himax_gpio_power_deconfig(client, pdata);
+		if (private_ts == ts)
+			private_ts = NULL;
+		if (lct_pdata == pdata)
+			lct_pdata = NULL;
+		if (i2c_client_point == client)
+			i2c_client_point = NULL;
+		i2c_set_clientdata(client, NULL);
+		kfree(pdata);
 	kfree(ts);
 #ifdef MTK
 		if(gpDMABuf_va)

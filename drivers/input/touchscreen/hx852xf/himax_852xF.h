@@ -25,6 +25,8 @@
 #include <linux/input.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/compiler.h>
+#include <linux/printk.h>
 #include <linux/async.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
@@ -66,11 +68,12 @@
 #define FLASH_DUMP_FILE "/data/user/Flash_Dump.bin"
 #define DIAG_COORDINATE_FILE "/sdcard/Coordinate_Dump.csv"
 
+#define E(x...) pr_err("[HXTP][ERROR] " x)
+
 #if defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 #define D(x...) printk(KERN_DEBUG "[HXTP] " x)
 #define I(x...) printk(KERN_INFO "[HXTP] " x)
 #define W(x...) printk(KERN_WARNING "[HXTP][WARNING] " x)
-#define E(x...) printk(KERN_ERR "[HXTP][ERROR] " x)
 #define DIF(x...) \
 	if (debug_flag) \
 	printk(KERN_DEBUG "[HXTP][DEBUG] " x) \
@@ -94,7 +97,6 @@
 #define D(x...) 
 #define I(x...) 
 #define W(x...) 
-#define E(x...) 
 #define DIF(x...)
 #endif
 //===========Himax Option function=============
@@ -202,6 +204,7 @@ struct himax_config {
 };
 
 struct himax_ts_data {
+	bool input_registered;
 	bool suspended;
 	atomic_t suspend_mode;
 	uint8_t x_channel;
@@ -255,6 +258,7 @@ struct himax_ts_data {
 	
 #if defined(CONFIG_FB)
 	struct notifier_block fb_notif;
+	bool fb_notifier_registered;
 	struct workqueue_struct *himax_att_wq;
 	struct delayed_work work_att;
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
