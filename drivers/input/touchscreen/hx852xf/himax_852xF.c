@@ -1929,6 +1929,7 @@ static int i_update_FWCFG(struct himax_config *cfg)
 
 static int himax_loadSensorConfig(struct i2c_client *client, struct himax_i2c_platform_data *pdata)
 {
+	int ret;
 #if defined(HX_LOADIN_CONFIG)||defined(HX_AUTO_UPDATE_CONFIG)
 	int rc= 0;
 #endif
@@ -2040,11 +2041,23 @@ static int himax_loadSensorConfig(struct i2c_client *client, struct himax_i2c_pl
 //msleep(1);
 
 data[0] = 0x97; data[1] = 0x06; data[2] = 0x03;
-i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
+ret = i2c_himax_master_write(client, &data[0], 3,
+			     DEFAULT_RETRY_CNT);
+if (ret < 0) {
+	E("%s: failed to write initialization register 0x97: %d\n",
+	  __func__, ret);
+	return ret;
+}
 msleep(1);
 
 data[0] = 0xA6; data[1] = 0x11; data[2] = 0x00;
-i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
+ret = i2c_himax_master_write(client, &data[0], 3,
+			     DEFAULT_RETRY_CNT);
+if (ret < 0) {
+	E("%s: failed to write initialization register 0xA6: %d\n",
+	  __func__, ret);
+	return ret;
+}
 msleep(1);
 
 #ifdef HX_LOADIN_CONFIG
