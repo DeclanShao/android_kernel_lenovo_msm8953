@@ -7243,8 +7243,10 @@ if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
 	}
 #endif
 
-	if (ts->use_irq)
+	if (ts->use_irq) {
 		himax_int_enable(ts->client->irq, 0);
+		synchronize_irq(ts->client->irq);
+	}
 
 #ifdef HX_CHIP_STATUS_MONITOR
 	HX_CHIP_POLLING_COUNT = 0;
