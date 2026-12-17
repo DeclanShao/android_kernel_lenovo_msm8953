@@ -1945,14 +1945,15 @@ static int himax_loadSensorConfig(struct i2c_client *client, struct himax_i2c_pl
 		return -1;
 	}
 
-	if(config_load == false)
-		{
-			config_selected = kzalloc(sizeof(*config_selected), GFP_KERNEL);
-			if (config_selected == NULL) {
-				E("%s: alloc config_selected fail!\n", __func__);
-				return -1;
-			}
+#if defined(HX_LOADIN_CONFIG) || defined(HX_AUTO_UPDATE_CONFIG)
+	if (!config_load) {
+		config_selected = kzalloc(sizeof(*config_selected), GFP_KERNEL);
+		if (!config_selected) {
+			E("%s: alloc config_selected fail!\n", __func__);
+			return -ENOMEM;
 		}
+	}
+#endif
 #ifndef CONFIG_OF
 	pdata = client->dev.platform_data;
 		if (!pdata) {
@@ -2210,14 +2211,14 @@ static u8 himax_read_FW_ver(bool hw_reset)
 	return 0;
 }
 
-static bool himax_ic_package_check(struct himax_ts_data *ts)
+static int himax_ic_package_check(struct himax_ts_data *ts)
 {
 	uint8_t cmd[3];
 
 	memset(cmd, 0x00, sizeof(cmd));
 
 	if (i2c_himax_read(ts->client, 0xD1, cmd, 3, DEFAULT_RETRY_CNT) < 0)
-		return false ;
+		return -EIO;
 
 	if(cmd[0] == 0x06 && cmd[1] == 0x85 &&
 		(cmd[2] == 0x28 || cmd[2] == 0x29 || cmd[2] == 0x30 ))
@@ -2244,9 +2245,9 @@ static bool himax_ic_package_check(struct himax_ts_data *ts)
 	} 
 	else {
 		E("Himax IC package incorrect!!\n");
-		return false;
+		return -ENODEV;
 	}
-	return true;
+	return 0;
 }
 
 static int himax_read_TP_info(struct i2c_client *client)
@@ -6743,8 +6744,9 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 	private_ts = ts;
 
 	//Get Himax IC Type / FW information / Calculate the point number
-	if (himax_ic_package_check(ts) == false) {
-		E("Himax chip doesn NOT EXIST");
+	err = himax_ic_package_check(ts);
+	if (err < 0) {
+		E("Himax chip package check failed: %d", err);
 		goto err_ic_package_failed;
 	}
 
@@ -6780,10 +6782,13 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 
 
 	//Himax Power On and Load Config
-	if (himax_loadSensorConfig(client, pdata) < 0) {
-		E("%s: Load Sesnsor configuration failed, unload driver.\n", __func__);
+	err = himax_loadSensorConfig(client, pdata);
+	if (err < 0) {
+		E("%s: Load sensor configuration failed: %d\n", __func__, err);
+		err = -EIO;
 		goto err_detect_failed;
-	}	
+	}
+	err = 0;	
 
 	calculate_point_number();
 #ifdef HX_TP_PROC_DIAG
@@ -6792,7 +6797,8 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 
 	setMutualBuffer();
 	if (getMutualBuffer() == NULL) {
-		E("%s: mutual buffer allocate fail failed\n", __func__);
+		E("%s: mutual buffer allocate failed\n", __func__);
+		err = -ENOMEM;
 		goto err_setchannel_failed;
 	}
 #ifdef HX_TP_PROC_2T2R
@@ -6803,7 +6809,8 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 		setMutualBuffer_2();
 
 		if (getMutualBuffer_2() == NULL) {
-			E("%s: mutual buffer 2 allocate fail failed\n", __func__);
+			E("%s: mutual buffer 2 allocate failed\n", __func__);
+			err = -ENOMEM;
 			goto err_setchannel_failed;
 		}
 	}
