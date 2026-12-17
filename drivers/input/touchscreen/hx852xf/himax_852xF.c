@@ -1242,69 +1242,78 @@ if (panel_id == 0) {
 			HX_INT_IS_EDGE			= false;
 		}
 }
-static uint8_t himax_read_Sensor_ID(struct i2c_client *client)
-{	
-	uint8_t val_high[1], val_low[1], ID0=0, ID1=0;
-	uint8_t sensor_id;
-	char data[3];
-	
-	data[0] = 0x56; data[1] = 0x02; data[2] = 0x02;/*ID pin PULL High*/
-	i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
+static int himax_read_Sensor_ID(struct i2c_client *client, uint8_t *sensor_id)
+{
+	uint8_t val_high = 0, val_low = 0;
+	uint8_t id0 = 0, id1 = 0;
+	uint8_t data[3];
+
+	data[0] = 0x56;
+	data[1] = 0x02;
+	data[2] = 0x02;
+	if (i2c_himax_master_write(client, data, 3, DEFAULT_RETRY_CNT) < 0)
+		return -EIO;
 	msleep(1);
 
-	//read id pin high
-	i2c_himax_read(client, 0x57, val_high, 1, DEFAULT_RETRY_CNT);
+	if (i2c_himax_read(client, 0x57, &val_high, 1, DEFAULT_RETRY_CNT) < 0)
+		return -EIO;
 
-	data[0] = 0x56; data[1] = 0x01; data[2] = 0x01;/*ID pin PULL Low*/
-	i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
+	data[0] = 0x56;
+	data[1] = 0x01;
+	data[2] = 0x01;
+	if (i2c_himax_master_write(client, data, 3, DEFAULT_RETRY_CNT) < 0)
+		return -EIO;
 	msleep(1);
 
-	//read id pin low
-	i2c_himax_read(client, 0x57, val_low, 1, DEFAULT_RETRY_CNT);
+	if (i2c_himax_read(client, 0x57, &val_low, 1, DEFAULT_RETRY_CNT) < 0)
+		return -EIO;
 
-	if((val_high[0] & 0x01) ==0)
-		ID0=0x02;/*GND*/
-	else if((val_low[0] & 0x01) ==0)
-		ID0=0x01;/*Floating*/
+	if (!(val_high & 0x01))
+		id0 = 0x02; /* GND */
+	else if (!(val_low & 0x01))
+		id0 = 0x01; /* Floating */
 	else
-		ID0=0x04;/*VCC*/
-	
-	if((val_high[0] & 0x02) ==0)
-		ID1=0x02;/*GND*/
-	else if((val_low[0] & 0x02) ==0)
-		ID1=0x01;/*Floating*/
+		id0 = 0x04; /* VCC */
+
+	if (!(val_high & 0x02))
+		id1 = 0x02; /* GND */
+	else if (!(val_low & 0x02))
+		id1 = 0x01; /* Floating */
 	else
-		ID1=0x04;/*VCC*/
-	if((ID0==0x04)&&(ID1!=0x04))
-		{
-			data[0] = 0x56; data[1] = 0x02; data[2] = 0x01;/*ID pin PULL High,Low*/
-			i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
-			msleep(1);
+		id1 = 0x04; /* VCC */
 
-		}
-	else if((ID0!=0x04)&&(ID1==0x04))
-		{
-			data[0] = 0x56; data[1] = 0x01; data[2] = 0x02;/*ID pin PULL Low,High*/
-			i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
-			msleep(1);
+	if ((id0 == 0x04) && (id1 != 0x04)) {
+		data[0] = 0x56;
+		data[1] = 0x02;
+		data[2] = 0x01;
+	} else if ((id0 != 0x04) && (id1 == 0x04)) {
+		data[0] = 0x56;
+		data[1] = 0x01;
+		data[2] = 0x02;
+	} else if ((id0 == 0x04) && (id1 == 0x04)) {
+		data[0] = 0x56;
+		data[1] = 0x02;
+		data[2] = 0x02;
+	} else {
+		data[0] = 0x56;
+		data[1] = 0x01;
+		data[2] = 0x01;
+	}
 
-		}
-	else if((ID0==0x04)&&(ID1==0x04))
-		{
-			data[0] = 0x56; data[1] = 0x02; data[2] = 0x02;/*ID pin PULL High,High*/
-			i2c_himax_master_write(client, &data[0],3,DEFAULT_RETRY_CNT);
-			msleep(1);
-
-		}
-	sensor_id=(ID1<<4)|ID0;
-
-	data[0] = 0xF3; data[1] = sensor_id;
-	i2c_himax_master_write(client, &data[0],2,DEFAULT_RETRY_CNT);/*Write to MCU*/
+	if (i2c_himax_master_write(client, data, 3, DEFAULT_RETRY_CNT) < 0)
+		return -EIO;
 	msleep(1);
 
-	return sensor_id;
+	*sensor_id = (id1 << 4) | id0;
+	data[0] = 0xF3;
+	data[1] = *sensor_id;
+	if (i2c_himax_master_write(client, data, 2, DEFAULT_RETRY_CNT) < 0)
+		return -EIO;
+	msleep(1);
 
+	return 0;
 }
+
 static void himax_power_on_initCMD(struct i2c_client *client)
 {
 
@@ -2267,7 +2276,10 @@ static int himax_read_TP_info(struct i2c_client *client)
 	}
 	private_ts->vendor_config_ver = data[0];
 
-	private_ts->vendor_sensor_id = himax_read_Sensor_ID(client);
+	if (himax_read_Sensor_ID(client, &private_ts->vendor_sensor_id) < 0) {
+		E("%s: failed to read sensor ID\n", __func__);
+		return -EIO;
+	}
 
 	I("sensor_id=%x.\n", private_ts->vendor_sensor_id);
 	I("fw_ver=%x,%x.\n", private_ts->vendor_fw_ver_H,
