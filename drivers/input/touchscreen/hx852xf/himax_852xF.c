@@ -6772,13 +6772,10 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 		goto err_detect_failed;
 	}
 #ifdef HX_AUTO_UPDATE_FW
-	if(i_update_FW()==false)
+	if (i_update_FW() == false)
 		I("NOT Have new FW=NOT UPDATE=\n");
 	else
 		I("Have new FW=UPDATE=\n");
-#else
-	if(himax_calculateChecksum(false)==0)
-		goto err_FW_CRC_failed;
 #endif
 
 
@@ -7012,9 +7009,6 @@ err_detect_failed:
 		destroy_workqueue(ts->flash_wq);
 		ts->flash_wq = NULL;
 	}
-#endif
-#ifndef HX_AUTO_UPDATE_FW
-err_FW_CRC_failed:
 #endif
 #ifdef HX_TP_PROC_FLASH_DUMP
 err_create_flash_wq_failed:
