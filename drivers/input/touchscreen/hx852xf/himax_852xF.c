@@ -3051,6 +3051,8 @@ bypass_checksum_failed_packet:
 					uint16_t old_finger = ts->pre_finger_mask;
 					finger_num = buf[coordInfoSize - 4] & 0x0F;
 					finger_pressed = buf[coordInfoSize - 2] << 8 | buf[coordInfoSize - 3];
+					/* Ignore unused high bitmap bits reported by the controller. */
+					finger_pressed &= GENMASK(ts->nFinger_support - 1, 0);
 					finger_on = 1;
 					AA_press = 1;
 					for (loop_i = 0; loop_i < ts->nFinger_support; loop_i++) {
