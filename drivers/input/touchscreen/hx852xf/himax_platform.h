@@ -28,26 +28,6 @@
 //#endif
 
 #define QCT
-//#define MTK
-
-#ifdef MTK
-#define HX_MTK_DMA                             // Support the MTK DMA Function.           Default is open.
-#endif
-#ifdef MTK
-#include <linux/kthread.h>
-
-#include <mach/mt_reg_base.h>
-#include <mach/mt_typedefs.h>
-
-#include <mach/board.h>
-#include <mach/eint.h>
-
-#include <cust_eint.h>
-#include "cust_gpio_usage.h"
-#include <linux/dma-mapping.h>
-#include "tpd.h"
-#define TPD_I2C_NUMBER				2
-#endif
 
 #if defined(CONFIG_HMX_DB)
 /* Analog voltage @2.7 V */
