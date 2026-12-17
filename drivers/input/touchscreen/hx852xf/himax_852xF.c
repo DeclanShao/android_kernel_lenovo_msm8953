@@ -1360,10 +1360,15 @@ static int i_update_FW(void)
 	msleep(50);
 	if (1 == panel_id)
 	{
-		if(( private_ts->vendor_fw_ver_H < i_CTPM_FW_2[FW_VER_MAJ_FLASH_ADDR] )
-			|| ( private_ts->vendor_fw_ver_L < i_CTPM_FW_2[FW_VER_MIN_FLASH_ADDR] )
-			|| ( private_ts->vendor_config_ver < i_CTPM_FW_2[FW_CFG_VER_FLASH_ADDR])
-			|| ( himax_calculateChecksum(false) == 0 ))
+		if ((private_ts->vendor_fw_ver_H <
+		     i_CTPM_FW_2[FW_VER_MAJ_FLASH_ADDR]) ||
+		    ((private_ts->vendor_fw_ver_H ==
+		      i_CTPM_FW_2[FW_VER_MAJ_FLASH_ADDR]) &&
+		     (private_ts->vendor_fw_ver_L <
+		      i_CTPM_FW_2[FW_VER_MIN_FLASH_ADDR])) ||
+		    (private_ts->vendor_config_ver <
+		     i_CTPM_FW_2[FW_CFG_VER_FLASH_ADDR]) ||
+		    (himax_calculateChecksum(false) == 0))
 			{		 
 #ifdef HX_RST_PIN_FUNC
 				himax_HW_reset(false,true);
@@ -1391,10 +1396,15 @@ static int i_update_FW(void)
 		}
 
 	} else if (panel_id == 0) {
-		if(( private_ts->vendor_fw_ver_H < i_CTPM_FW[FW_VER_MAJ_FLASH_ADDR] )
-			|| ( private_ts->vendor_fw_ver_L < i_CTPM_FW[FW_VER_MIN_FLASH_ADDR] )
-			|| ( private_ts->vendor_config_ver < i_CTPM_FW[FW_CFG_VER_FLASH_ADDR])
-			|| ( himax_calculateChecksum(false) == 0 ))
+		if ((private_ts->vendor_fw_ver_H <
+		     i_CTPM_FW[FW_VER_MAJ_FLASH_ADDR]) ||
+		    ((private_ts->vendor_fw_ver_H ==
+		      i_CTPM_FW[FW_VER_MAJ_FLASH_ADDR]) &&
+		     (private_ts->vendor_fw_ver_L <
+		      i_CTPM_FW[FW_VER_MIN_FLASH_ADDR])) ||
+		    (private_ts->vendor_config_ver <
+		     i_CTPM_FW[FW_CFG_VER_FLASH_ADDR]) ||
+		    (himax_calculateChecksum(false) == 0))
 			{		 
 #ifdef HX_RST_PIN_FUNC
 				himax_HW_reset(false,true);
@@ -2768,21 +2778,22 @@ if((diag_cmd) || (HW_RESET_ACTIVATE))
 	else
 	{
 #ifdef HX_ESD_WORKAROUND
-			for(i = 0; i < hx_touch_info_size; i++)
-			{
-				if (buf[i] == 0x00) //case 2 ESD recovery flow-Disable
-				{
-					check_sum_cal = 1;
-				}
-				else if(buf[i] == 0xED)/*case 1 ESD recovery flow*/
-				{
-					check_sum_cal = 2;
-				}
-				else
-				{
+			/* Accept only a frame made entirely of 0x00 or entirely of 0xED. */
+			check_sum_cal = 1;
+			for (i = 0; i < hx_touch_info_size; i++) {
+				if (buf[i] != 0x00) {
 					check_sum_cal = 0;
-					i = hx_touch_info_size;
 					break;
+				}
+			}
+
+			if (check_sum_cal == 0) {
+				check_sum_cal = 2;
+				for (i = 0; i < hx_touch_info_size; i++) {
+					if (buf[i] != 0xED) {
+						check_sum_cal = 0;
+						break;
+					}
 				}
 			}
 
@@ -2813,7 +2824,7 @@ if((diag_cmd) || (HW_RESET_ACTIVATE))
 					I("[HIMAX TP MSG]: ESD event checked - ALL Zero.\n");
 					ESD_HW_REST();
 				}
-				else if (check_sum_cal == 2)
+				else if ((ret == 1) && (check_sum_cal == 2))
 				{
 					I("[HIMAX TP MSG]: ESD event checked - ALL 0xED.\n");
 					ESD_HW_REST();
