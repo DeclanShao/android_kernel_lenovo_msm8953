@@ -2239,39 +2239,42 @@ static bool himax_ic_package_check(struct himax_ts_data *ts)
 	} 
 	else {
 		E("Himax IC package incorrect!!\n");
+		return false;
 	}
 	return true;
 }
 
-static void himax_read_TP_info(struct i2c_client *client)
+static int himax_read_TP_info(struct i2c_client *client)
 {
 	char data[12] = {0};
 
-	//read fw version
+	/* Read firmware and configuration versions before considering an update. */
 	if (i2c_himax_read(client, HX_VER_FW_MAJ, data, 1, 3) < 0) {
-		E("%s: i2c access fail!\n", __func__);
-		return;
+		E("%s: failed to read firmware major version\n", __func__);
+		return -EIO;
 	}
 	private_ts->vendor_fw_ver_H = data[0];
 
 	if (i2c_himax_read(client, HX_VER_FW_MIN, data, 1, 3) < 0) {
-		E("%s: i2c access fail!\n", __func__);
-		return;
+		E("%s: failed to read firmware minor version\n", __func__);
+		return -EIO;
 	}
 	private_ts->vendor_fw_ver_L = data[0];
-	//read config version
+
 	if (i2c_himax_read(client, HX_VER_FW_CFG, data, 1, 3) < 0) {
-		E("%s: i2c access fail!\n", __func__);
-		return;
+		E("%s: failed to read configuration version\n", __func__);
+		return -EIO;
 	}
 	private_ts->vendor_config_ver = data[0];
 
-	//read sensor ID
 	private_ts->vendor_sensor_id = himax_read_Sensor_ID(client);
 
-	I("sensor_id=%x.\n",private_ts->vendor_sensor_id);
-	I("fw_ver=%x,%x.\n",private_ts->vendor_fw_ver_H,private_ts->vendor_fw_ver_L);
-	I("config_ver=%x.\n",private_ts->vendor_config_ver);
+	I("sensor_id=%x.\n", private_ts->vendor_sensor_id);
+	I("fw_ver=%x,%x.\n", private_ts->vendor_fw_ver_H,
+	  private_ts->vendor_fw_ver_L);
+	I("config_ver=%x.\n", private_ts->vendor_config_ver);
+
+	return 0;
 }
 
 #ifdef HX_ESD_WORKAROUND
@@ -6982,7 +6985,12 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 		setFlashBuffer();
 #endif
 
-	himax_read_TP_info(client);
+	err = himax_read_TP_info(client);
+	if (err < 0) {
+		E("%s: failed to read touchscreen firmware information\n",
+		  __func__);
+		goto err_detect_failed;
+	}
 #ifdef HX_AUTO_UPDATE_FW
 	if(i_update_FW()==false)
 		I("NOT Have new FW=NOT UPDATE=\n");
