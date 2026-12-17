@@ -102,7 +102,7 @@
 //===========Himax Option function=============
 #define HX_RST_PIN_FUNC
 //#define HX_LOADIN_CONFIG
-#define HX_AUTO_UPDATE_FW
+//#define HX_AUTO_UPDATE_FW		// Firmware updates are intentionally disabled by default.
 //#define HX_AUTO_UPDATE_CONFIG		//if enable HX_AUTO_UPDATE_CONFIG, need to disable HX_LOADIN_CONFIG
 //#define HX_SMART_WAKEUP
 #define GLOVE
@@ -615,28 +615,6 @@ static int HX_ON_HAND_SHAKING   =0;//
 #endif
 struct i2c_client *i2c_client_point = NULL;
 
-#ifdef MTK
-#define TPD_DEVICE            "mtk-tpd"
-
-extern struct tpd_device *tpd;
-
-static int tpd_flag = 0;
-static struct task_struct *touch_thread = NULL;
-static DECLARE_WAIT_QUEUE_HEAD(waiter);
-static unsigned short force[] = {0, 0x90, I2C_CLIENT_END, I2C_CLIENT_END};
-static const unsigned short *const forces[] = { force, NULL };
-
-static int hx_panel_coords[4] = {0,1080,0,1920};//[1]=X resolution, [3]=Y resolution
-static int hx_display_coords[4] = {0,1080,0,1920};
-static int report_type = PROTOCOL_TYPE_B;
-static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_id *id);
-static int himax852xf_detect(struct i2c_client *client, struct i2c_board_info *info);
-static int himax852xf_remove(struct i2c_client *client);
-extern void mt_eint_unmask(unsigned int line);
-extern void mt_eint_mask(unsigned int line);
-extern void mt_eint_set_hw_debounce(unsigned int eint_num, unsigned int ms);
-extern unsigned int mt_eint_set_sens(unsigned int eint_num, unsigned int sens);
-#endif
 
 extern int irq_enable_count;
 
