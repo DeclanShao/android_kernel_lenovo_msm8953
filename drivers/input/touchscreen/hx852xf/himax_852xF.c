@@ -1312,30 +1312,45 @@ static int himax_read_Sensor_ID(struct i2c_client *client, uint8_t *sensor_id)
 	return 0;
 }
 
-static void himax_power_on_initCMD(struct i2c_client *client)
+static int himax_power_on_initCMD(struct i2c_client *client)
 {
+	int ret;
 
 	I("%s:\n", __func__);
-	//Sense on to update the information
-	i2c_himax_write_command(client, 0x83, DEFAULT_RETRY_CNT);
+	/* Sense on to update the information. */
+	ret = i2c_himax_write_command(client, 0x83, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 	msleep(30);
 
-	i2c_himax_write_command(client, 0x81, DEFAULT_RETRY_CNT);
+	ret = i2c_himax_write_command(client, 0x81, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 	msleep(50);
 
-	i2c_himax_write_command(client, 0x82, DEFAULT_RETRY_CNT);
+	ret = i2c_himax_write_command(client, 0x82, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 	msleep(50);
 
-	i2c_himax_write_command(client, 0x80, DEFAULT_RETRY_CNT);
+	ret = i2c_himax_write_command(client, 0x80, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 	msleep(50);
 
-	himax_touch_information();	
+	himax_touch_information();
 
-	i2c_himax_write_command(client, 0x83, DEFAULT_RETRY_CNT);
+	ret = i2c_himax_write_command(client, 0x83, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 	msleep(30);
 
-	i2c_himax_write_command(client, 0x81, DEFAULT_RETRY_CNT);
+	ret = i2c_himax_write_command(client, 0x81, DEFAULT_RETRY_CNT);
+	if (ret < 0)
+		return ret;
 	msleep(50);
+
+	return 0;
 }
 
 #ifdef HX_AUTO_UPDATE_FW
@@ -2135,7 +2150,12 @@ msleep(1);
 			I("Have new FWCFG=UPDATE=\n");
 #endif
 
-	himax_power_on_initCMD(client);
+	ret = himax_power_on_initCMD(client);
+	if (ret < 0) {
+		E("%s: failed to send power-on commands: %d\n",
+		  __func__, ret);
+		return ret;
+	}
 
 	I("%s: initialization complete\n", __func__);
 
