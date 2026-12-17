@@ -82,8 +82,10 @@ static int	p_point_num	= 0xFFFF;
 static int	tpd_key	   	= 0x00;
 static int	tpd_key_old	= 0x00;
 
-static bool	config_load		= false;
-static struct himax_config *config_selected = NULL;
+#if defined(HX_LOADIN_CONFIG) || defined(HX_AUTO_UPDATE_CONFIG)
+static bool config_load = false;
+static struct himax_config *config_selected;
+#endif
 
 static int iref_number = 11;
 static bool iref_found = false;    
