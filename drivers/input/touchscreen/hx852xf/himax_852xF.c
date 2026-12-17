@@ -2162,7 +2162,7 @@ void himax_HW_reset(uint8_t loadconfig,uint8_t int_off)
 			ret = himax_loadSensorConfig(private_ts->client,
 						     private_ts->pdata);
 			if (ret < 0) {
-				E("%s: failed to reload sensor config: %d\\n",
+				E("%s: failed to reload sensor config: %d\n",
 				  __func__, ret);
 				return;
 			}
