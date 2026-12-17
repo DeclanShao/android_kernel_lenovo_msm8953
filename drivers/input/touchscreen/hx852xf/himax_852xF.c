@@ -39,10 +39,6 @@ static u8 g_proximity_en = 0;
 	};
 
 #endif
-#ifdef MTK
-extern u8 *gpDMABuf_va;
-extern u8 *gpDMABuf_pa;
-#endif
 
 struct himax_i2c_platform_data *lct_pdata;
 
@@ -2680,9 +2676,6 @@ else/*tp_key_index =0x00*/
 #ifdef QCT
 inline void himax_ts_work(struct himax_ts_data *ts)
 #endif
-#ifdef MTK
-inline void himax_ts_work(void)
-#endif
 {
 	int ret = 0;
 	uint8_t buf[128], finger_num, hw_reset_check[2];
@@ -2698,10 +2691,6 @@ inline void himax_ts_work(void)
 	int i;
 #ifdef QCT
 	uint8_t coordInfoSize = ts->coord_data_size + ts->area_data_size + 4;
-#endif
-#ifdef MTK
-	struct himax_ts_data *ts = private_ts;
-	uint8_t coordInfoSize;
 #endif
 	
 #ifdef HX_TP_PROC_DIAG
@@ -2724,9 +2713,6 @@ inline void himax_ts_work(void)
 
 	memset(buf, 0x00, sizeof(buf));
 	memset(hw_reset_check, 0x00, sizeof(hw_reset_check));
-#ifdef MTK
-	coordInfoSize = ts->coord_data_size + ts->area_data_size + 4;
-#endif
 #ifdef HX_CHIP_STATUS_MONITOR
 		HX_CHIP_POLLING_COUNT=0;
 		if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
@@ -3419,184 +3405,6 @@ int himax_ts_register_interrupt(struct i2c_client *client)
 	return ret;
 }
 #endif
-#ifdef MTK
-static void himax_ts_work_func(struct work_struct *work)
-{
-	himax_ts_work();
-}
-static void tpd_eint_interrupt_handler(void)
-{
-	//TPD_DMESG("TPD interrupt has been triggered\n");
-	tpd_flag = 1;
-	wake_up_interruptible(&waiter);
-	
-}
-
-static int touch_event_handler(void *ptr)
-{
-	struct timespec timeStart, timeEnd, timeDelta;
-	struct sched_param param = { .sched_priority = RTPM_PRIO_TPD };
-	sched_setscheduler(current, SCHED_RR, &param);
-	if (private_ts->debug_log_level & BIT(2)) {
-			getnstimeofday(&timeStart);
-	}
-
-	do
-	{
-		mt_eint_unmask(CUST_EINT_TOUCH_PANEL_NUM);
-		set_current_state(TASK_INTERRUPTIBLE); 
-		wait_event_interruptible(waiter,tpd_flag!=0);
-
-		tpd_flag = 0;
-
-		set_current_state(TASK_RUNNING);
-#ifdef HX_SMART_WAKEUP
-	if (atomic_read(&private_ts->suspend_mode)&&(!FAKE_POWER_KEY_SEND)&&(private_ts->SMWP_enable)) {
-		I("Start to parse wake event\n");
-		__pm_wakeup_event(private_ts->ts_SMWP_wake_lock, TS_WAKE_LOCK_TIMEOUT);
-		msleep(200);
-		ret_event = himax_parse_wake_event(private_ts);
-		switch (ret_event) {
-			case EV_GESTURE_PWR:
-				KEY_EVENT = KEY_POWER;
-			break;
-			case EV_GESTURE_01:
-				KEY_EVENT = KEY_CUST_01;
-			break;
-			case EV_GESTURE_02:
-				KEY_EVENT = KEY_CUST_02;
-			break;
-			case EV_GESTURE_03:
-				KEY_EVENT = KEY_CUST_03;
-			break;
-			case EV_GESTURE_04:
-				KEY_EVENT = KEY_CUST_04;
-			break;
-			case EV_GESTURE_05:
-				KEY_EVENT = KEY_CUST_05;
-			break;
-			case EV_GESTURE_06:
-				KEY_EVENT = KEY_CUST_06;
-			break;
-			case EV_GESTURE_07:
-				KEY_EVENT = KEY_CUST_07;
-			break;
-			case EV_GESTURE_08:
-				KEY_EVENT = KEY_CUST_08;
-			break;
-			case EV_GESTURE_09:
-				KEY_EVENT = KEY_CUST_09;
-			break;
-			case EV_GESTURE_10:
-				KEY_EVENT = KEY_CUST_10;
-			break;
-			case EV_GESTURE_11:
-				KEY_EVENT = KEY_CUST_11;
-			break;
-			case EV_GESTURE_12:
-				KEY_EVENT = KEY_CUST_12;
-			break;
-			case EV_GESTURE_13:
-				KEY_EVENT = KEY_CUST_13;
-			break;
-			case EV_GESTURE_14:
-				KEY_EVENT = KEY_CUST_14;
-			break;
-			case EV_GESTURE_15:
-				KEY_EVENT = KEY_CUST_15;
-			break;
-			}
-		if(ret_event)
-			{
-				I(" %s SMART WAKEUP KEY event %x press\n",__func__,KEY_EVENT);
-				input_report_key(private_ts->input_dev, KEY_EVENT, 1);
-				input_sync(private_ts->input_dev);
-				//msleep(100);
-				I(" %s SMART WAKEUP KEY event %x release\n",__func__,KEY_EVENT);
-				input_report_key(private_ts->input_dev, KEY_EVENT, 0);
-				input_sync(private_ts->input_dev);
-				FAKE_POWER_KEY_SEND=true;
-
-				//I("gest_start_x= %d, gest_start_y= %d, gest_end_x= %d, gest_end_y= %d\n",gest_start_x,gest_start_y,
-				//gest_end_x,gest_end_y);
-				//I("gest_width= %d, gest_height= %d, gest_mid_x= %d, gest_mid_y= %d\n",gest_width,gest_height,
-				//gest_mid_x,gest_mid_y);
-			}
-		himax_int_enable(private_ts->client->irq,1,false);
-		continue;
-	}
-#endif
-		himax_ts_work();
-		
-	}
-	while(!kthread_should_stop());
-
-	if(private_ts->debug_log_level & BIT(2)) {
-				getnstimeofday(&timeEnd);
-					timeDelta.tv_nsec = (timeEnd.tv_sec*1000000000+timeEnd.tv_nsec)
-					-(timeStart.tv_sec*1000000000+timeStart.tv_nsec);
-				I("Touch latency = %ld us\n", timeDelta.tv_nsec/1000);
-		}
-	return 0;
-}
-
-int himax_ts_register_interrupt(struct i2c_client *client)
-{
-	struct himax_ts_data *ts = i2c_get_clientdata(client);
-	int ret = 0;
-	
-	ts->irq_enabled = 0;
-	ts->use_irq = 0;
-	//Work functon
-	if (client->irq) {/*INT mode*/
-		ts->use_irq = 1;
-	if(HX_INT_IS_EDGE)
-		{
-			I("%s edge triiger falling\n ",__func__);
-			mt_eint_set_sens(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_TYPE);
-			mt_eint_set_hw_debounce(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_DEBOUNCE_CN);
-			mt_eint_registration(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINTF_TRIGGER_FALLING, tpd_eint_interrupt_handler, 1);
-
-		}
-	else
-		{
-			I("%s level trigger low\n ",__func__);
-			mt_eint_set_sens(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_TYPE);
-			mt_eint_set_hw_debounce(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_DEBOUNCE_CN);
-			mt_eint_registration(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINTF_TRIGGER_LOW, tpd_eint_interrupt_handler, 1);
-		}
-		
-		ts->irq_enabled = 1;
-		irq_enable_count = 1;
-		mt_eint_unmask(CUST_EINT_TOUCH_PANEL_NUM);
-		I("%s: irq register at qpio: %02X\n", __func__, CUST_EINT_TOUCH_PANEL_NUM);
-#ifdef HX_SMART_WAKEUP
-		irq_set_irq_wake(client->irq, 1);
-#endif
-	touch_thread = kthread_run(touch_event_handler, 0, TPD_DEVICE);
-	if (IS_ERR(touch_thread))
-	{ 
-		ret = PTR_ERR(touch_thread);
-		E(" Failed to create kernel thread: %d\n", ret);
-		return ret;
-	}
-	}
-	else {
-		I("%s: client->irq is empty, use polling mode.\n", __func__);
-	}
-	if (!ts->use_irq) {/*if use polling mode need to disable HX_ESD_WORKAROUND function*/
-		ts->himax_wq = create_singlethread_workqueue("himax_touch");
-		INIT_WORK(&ts->work, himax_ts_work_func);
-		hrtimer_init(&ts->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-		ts->timer.function = himax_ts_timer_func;
-		hrtimer_start(&ts->timer, ktime_set(1, 0), HRTIMER_MODE_REL);
-		I("%s: polling mode enabled\n", __func__);
-	}
-	tpd_load_status = 1;
-	return 0;
-}
-
-#endif
 
 #if defined(HX_USB_DETECT)
 static void himax_cable_tp_status_handler_func(int connect_status)
@@ -3862,11 +3670,6 @@ static ssize_t himax_int_en_write(struct file *file, const char *buff,
 	if (value) {
 				if(HX_INT_IS_EDGE)
 				{
-#ifdef MTK
-					mt_eint_set_sens(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_TYPE);
-					mt_eint_set_hw_debounce(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_DEBOUNCE_CN);
-					mt_eint_registration(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINTF_TRIGGER_FALLING, tpd_eint_interrupt_handler, 1);
-#endif
 #ifdef QCT
 					ret = request_threaded_irq(ts->client->irq, NULL, himax_ts_thread,
 					IRQF_TRIGGER_FALLING | IRQF_ONESHOT, ts->client->name, ts);
@@ -3874,11 +3677,6 @@ static ssize_t himax_int_en_write(struct file *file, const char *buff,
 				}
 				else
 				{
-#ifdef MTK
-					mt_eint_set_sens(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_TYPE);
-					mt_eint_set_hw_debounce(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINT_TOUCH_PANEL_DEBOUNCE_CN);
-					mt_eint_registration(CUST_EINT_TOUCH_PANEL_NUM, CUST_EINTF_TRIGGER_LOW, tpd_eint_interrupt_handler, 1);
-#endif
 #ifdef QCT
 					ret = request_threaded_irq(ts->client->irq, NULL, himax_ts_thread,
 					IRQF_TRIGGER_LOW | IRQF_ONESHOT, ts->client->name, ts);
@@ -6876,16 +6674,6 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 		err = -ENODEV;
 		goto err_check_functionality_failed;
 	}
-#ifdef MTK// Allocate the MTK's DMA memory
-	client->dev.coherent_dma_mask = DMA_BIT_MASK(32);
-	gpDMABuf_va = (u8 *)dma_alloc_coherent(&client->dev, 4096, (dma_addr_t*)&gpDMABuf_pa, GFP_KERNEL);
-	if(!gpDMABuf_va)
-	{
-		E("Allocate DMA I2C Buffer failed\n");
-		goto err_alloc_MTK_DMA_failed;
-	}
-	memset(gpDMABuf_va, 0, 4096);
-#endif
 	ts = kzalloc(sizeof(struct himax_ts_data), GFP_KERNEL);
 	if (ts == NULL) {
 		E("%s: allocate himax_ts_data failed\n", __func__);
@@ -6922,26 +6710,6 @@ static int himax852xf_probe(struct i2c_client *client, const struct i2c_device_i
 			I(" pdata is NULL(dev.platform_data)\n");
 			goto err_get_platform_data_fail;
 		}
-#endif
-#ifdef MTK
-	//Set device tree data
-	//Set panel coordinates
-	pdata->abs_x_min = hx_panel_coords[0], pdata->abs_x_max = hx_panel_coords[1];
-	pdata->abs_y_min = hx_panel_coords[2], pdata->abs_y_max = hx_panel_coords[3];
-	I(" %s:panel-coords = %d, %d, %d, %d\n", __func__, pdata->abs_x_min,
-			pdata->abs_x_max, pdata->abs_y_min, pdata->abs_y_max);
-
-	//Set display coordinates
-	pdata->screenWidth  = hx_display_coords[1];
-	pdata->screenHeight = hx_display_coords[3];
-	I(" %s:display-coords = (%d, %d)", __func__, pdata->screenWidth,
-	pdata->screenHeight);
-	//report type
-	pdata->protocol_type = report_type;
- 	//INT RST
- 	pdata->gpio_irq = GPIO_CTP_EINT_PIN;
- 	pdata->gpio_reset = GPIO_CTP_RST_PIN;
- 	
 #endif
 	lct_pdata = pdata;	
 
@@ -7274,15 +7042,6 @@ err_dt_platform_data_fail:
 	kfree(ts);
 
 err_alloc_data_failed:
-#ifdef MTK
-	if(gpDMABuf_va)
-	{
-		dma_free_coherent(&client->dev, 4096, gpDMABuf_va, (dma_addr_t)gpDMABuf_pa);
-		gpDMABuf_va = NULL;
-		gpDMABuf_pa = NULL;
-	}
-err_alloc_MTK_DMA_failed:
-#endif
 err_check_functionality_failed:
 	HX_DRIVER_PROBE_Fial=1;
 	return err;
@@ -7379,14 +7138,6 @@ static int himax852xf_remove(struct i2c_client *client)
 		i2c_set_clientdata(client, NULL);
 		kfree(pdata);
 	kfree(ts);
-#ifdef MTK
-		if(gpDMABuf_va)
-		{
-			dma_free_coherent(&client->dev, 4096, gpDMABuf_va, (dma_addr_t)gpDMABuf_pa);
-			gpDMABuf_va = NULL;
-			gpDMABuf_pa = NULL;
-		}
-#endif
 
 	return 0;
 
@@ -7627,223 +7378,6 @@ static int himax852xf_resume(struct device *dev)
 }
 #endif
 
-#ifdef MTK
-void himax852xf_suspend(struct early_suspend *h)
-{
-	int ret;
-	uint8_t buf[2] = {0};
-#ifdef HX_CHIP_STATUS_MONITOR
-	int t=0;
-#endif
-	
-	struct himax_ts_data *ts = dev_get_drvdata(&i2c_client_point->dev);
-	//return;
-
-	if(HX_DRIVER_PROBE_Fial)
-	{
-		I("%s: Driver probe fail. \n", __func__);
-		return;
-	}
-	I("%s: Enter suspended. \n", __func__);
-
-	if(ts->suspended)
-	{
-		I("%s: Already suspended. Skipped. \n", __func__);
-		return;
-	}
-	else
-	{
-		ts->suspended = true;
-		I("%s: enter \n", __func__);
-	}
-
-#if defined(CONFIG_TOUCHSCREEN_PROXIMITY)
-	if(ts->pdata->proximity_bytp_enable){
-			I("[Proximity],Proximity en=%d\r\n",g_proximity_en);
-			if(g_proximity_en)
-					I("[Proximity],Proximity %s\r\n",proximity_flag? "NEAR":"FAR");
-
-			if((g_proximity_en)&&(proximity_flag)){
-				I("[Proximity],Proximity on,and Near won't enter deep sleep now.\n");
-				atomic_set(&ts->suspend_mode, 1);
-				ts->first_pressed = 0;
-				ts->pre_finger_mask = 0;
-				return;
-			}
-		}
-#endif
-#ifdef HX_TP_PROC_FLASH_DUMP
-	if (getFlashDumpGoing())
-	{
-		I("[himax] %s: Flash dump is going, reject suspend\n",__func__);
-		return;
-	}
-#endif
-#ifdef HX_TP_PROC_HITOUCH
-	if(hitouch_is_connect)
-	{
-		I("[himax] %s: Hitouch connect, reject suspend\n",__func__);
-		return;
-	}
-#endif
-
-#ifdef HX_CHIP_STATUS_MONITOR
-if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
-{
-	for(t=0; t<100; t++)
-		{
-			if(HX_ON_HAND_SHAKING==0)//chip on hand shaking end
-				{
-					I("%s:HX_ON_HAND_SHAKING OK check %d times\n",__func__,t);
-					break;
-				}
-			else
-				msleep(1);
-		}
-	if(t==100)
-		{
-			E("%s:HX_ON_HAND_SHAKING timeout reject suspend\n",__func__);
-			return;
-		}
-}
-#endif
-
-#ifdef HX_SMART_WAKEUP
-	if(ts->SMWP_enable)
-	{
-		atomic_set(&ts->suspend_mode, 1);
-		ts->pre_finger_mask = 0;
-		FAKE_POWER_KEY_SEND=false;
-		buf[0] = 0x8F;
-		buf[1] = 0x20;
-		ret = i2c_himax_master_write(ts->client, buf, 2, DEFAULT_RETRY_CNT);
-		if (ret < 0)
-		{
-			E("[himax] %s: I2C access failed addr = 0x%x\n", __func__, ts->client->addr);
-		}
-		I("Enable GESTURE and DOUBLE CLICK, reject suspend \n");
-		return;
-	}
-#endif
-
-	himax_int_enable(ts->client->irq,0);
-
-#ifdef HX_CHIP_STATUS_MONITOR
-	HX_CHIP_POLLING_COUNT = 0;
-	cancel_delayed_work_sync(&ts->himax_chip_monitor);
-#endif
-
-	//Himax 852xf IC enter sleep mode
-	buf[0] = HX_CMD_TSSOFF;
-	ret = i2c_himax_master_write(ts->client, buf, 1, DEFAULT_RETRY_CNT);
-	if (ret < 0)
-	{
-		E("[himax] %s: I2C access failed addr = 0x%x\n", __func__, ts->client->addr);
-	}
-	msleep(40);
-
-	buf[0] = HX_CMD_TSSLPIN;
-	ret = i2c_himax_master_write(ts->client, buf, 1, DEFAULT_RETRY_CNT);
-	if (ret < 0)
-	{
-		E("[himax] %s: I2C access failed addr = 0x%x\n", __func__, ts->client->addr);
-	}
-
-	if (!ts->use_irq) {
-		ret = cancel_work_sync(&ts->work);
-		if (ret)
-			himax_int_enable(ts->client->irq,1);
-	}
-
-	//ts->first_pressed = 0;
-	atomic_set(&ts->suspend_mode, 1);
-	ts->pre_finger_mask = 0;
-	if (ts->pdata->powerOff3V3 && ts->pdata->power)
-		ts->pdata->power(0);
-	pinctrl_select_state(ts->pdata->ts_pinctrl,
-				ts->pdata->pinctrl_state_suspend);
-
-	return;
-}
-
-static void himax852xf_resume(struct early_suspend *h)
-{
-#ifdef HX_SMART_WAKEUP
-	int ret;
-	uint8_t buf[2] = {0};
-#endif
-#ifdef HX_CHIP_STATUS_MONITOR
-	int t=0;
-#endif
-	struct himax_ts_data *ts = dev_get_drvdata(&i2c_client_point->dev);
-	//return;
-	if(HX_DRIVER_PROBE_Fial)
-	{
-		I("%s: Driver probe fail. \n", __func__);
-		return;
-	}
-	I("%s: enter \n", __func__);
-	pinctrl_select_state(ts->pdata->ts_pinctrl,
-					ts->pdata->pinctrl_state_active);
-
-	if (ts->pdata->powerOff3V3 && ts->pdata->power)
-		ts->pdata->power(1);
-#ifdef HX_CHIP_STATUS_MONITOR
-	if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
-	{
-		for(t=0; t<100; t++)
-			{
-				if(HX_ON_HAND_SHAKING==0)//chip on hand shaking end
-					{
-						I("%s:HX_ON_HAND_SHAKING OK check %d times\n",__func__,t);
-						break;
-					}
-				else
-					msleep(1);
-			}
-		if(t==100)
-			{
-				E("%s:HX_ON_HAND_SHAKING timeout reject resume\n",__func__);
-				return;
-			}
-	}
-#endif
-#ifdef HX_SMART_WAKEUP
-	if(ts->SMWP_enable)
-	{
-		//Sense Off
-		i2c_himax_write_command(ts->client, 0x82, DEFAULT_RETRY_CNT);
-		msleep(40);
-		//Sleep in
-		i2c_himax_write_command(ts->client, 0x80, DEFAULT_RETRY_CNT);
-		buf[0] = 0x8F;
-		buf[1] = 0x00;
-		ret = i2c_himax_master_write(ts->client, buf, 2, DEFAULT_RETRY_CNT);
-		if (ret < 0)
-		{
-			E("[himax] %s: I2C access failed addr = 0x%x\n", __func__, ts->client->addr);
-		}
-		msleep(50);
-		I("GESTURE Success!\n");
-	}
-#endif
-	//Sense On
-	i2c_himax_write_command(ts->client, HX_CMD_TSSON, DEFAULT_RETRY_CNT);
-	msleep(30);
-	i2c_himax_write_command(ts->client, HX_CMD_TSSLPOUT, DEFAULT_RETRY_CNT);
-	atomic_set(&ts->suspend_mode, 0);
-
-	himax_int_enable(ts->client->irq,1);
-
-#ifdef HX_CHIP_STATUS_MONITOR
-	HX_CHIP_POLLING_COUNT = 0;
-	queue_delayed_work(ts->himax_chip_monitor_wq, &ts->himax_chip_monitor, HX_POLLING_TIMER*HZ); //for ESD solution
-#endif
-
-	ts->suspended = false;
-	return;
-}
-#endif
 
 
 #if defined(CONFIG_FB)
@@ -7880,9 +7414,6 @@ static void himax_ts_early_suspend(struct early_suspend *h)
 #ifdef QCT
 	himax852xf_suspend(ts->client, PMSG_SUSPEND);
 #endif
-#ifdef MTK
-	himax852xf_suspend(h);
-#endif
 }
 
 static void himax_ts_late_resume(struct early_suspend *h)
@@ -7891,9 +7422,6 @@ static void himax_ts_late_resume(struct early_suspend *h)
 	ts = container_of(h, struct himax_ts_data, early_suspend);
 #ifdef QCT
 	himax852xf_resume(ts->client);
-#endif
-#ifdef MTK
-	himax852xf_resume(h);
 #endif
 }
 #endif
@@ -7924,59 +7452,6 @@ static struct of_device_id himax_match_table[] = {
 #endif
 #endif
 
-#ifdef MTK
-static struct i2c_board_info __initdata himax852xf_i2c = { I2C_BOARD_INFO("himax852xf_NAME", (0x90 >> 1))};
-static struct i2c_driver tpd_i2c_driver =
-{
-    .probe = himax852xf_probe,
-    .remove = himax852xf_remove,
-    .detect = himax852xf_detect,
-    .driver.name = "himax852xf_NAME",
-    .id_table = himax852xf_ts_id,
-    .address_list = (const unsigned short *) forces,
-};
-
-static int himax852xf_local_init(void)
-{
-		I("[Himax] Himax_ts I2C Touchscreen Driver local init\n");
-
-    if (i2c_add_driver(&tpd_i2c_driver) != 0)
-    {
-        I("unable to add i2c driver.\n");
-        return -1;
-    }
-
-    //input_set_abs_params(tpd->input_dev, ABS_MT_TRACKING_ID, 0, (HIMAX_MAX_TOUCH-1), 0, 0);
-
-    // set vendor string
-    //client->input_devid.vendor = 0x00;
-    //client->input_dev->id.product = tpd_info.pid;
-    //client-->input_dev->id.version = tpd_info.vid;
-
-    I("end %s, %d\n", __FUNCTION__, __LINE__);
-    tpd_type_cap = 1;
-
-    return 0;
-}
-
-static int himax852xf_detect (struct i2c_client *client, struct i2c_board_info *info)
-{
-	strcpy(info->type, TPD_DEVICE);    
-	 return 0;
-}
-static struct tpd_driver_t tpd_device_driver =
-{
-    .tpd_device_name = "himax852xf_NAME",
-    .tpd_local_init = himax852xf_local_init,
-    .suspend = himax852xf_suspend,
-    .resume = himax852xf_resume,
-#ifdef TPD_HAVE_BUTTON
-    .tpd_have_button = 1,
-#else
-    .tpd_have_button = 0,
-#endif
-};
-#endif
 #ifdef QCT
 static struct i2c_driver himax852xf_driver = {
 	.id_table	= himax852xf_ts_id,
@@ -7999,11 +7474,6 @@ static void __init himax852xf_init_async(void *unused, async_cookie_t cookie)
 	i2c_add_driver(&himax852xf_driver);
 #endif
 
-#ifdef MTK
-
-	i2c_register_board_info(TPD_I2C_NUMBER, &himax852xf_i2c, 1);
-	tpd_driver_add(&tpd_device_driver);
-#endif
 
 }
 static int __init himax852xf_init(void)
@@ -8015,9 +7485,6 @@ static int __init himax852xf_init(void)
 
 static void __exit himax852xf_exit(void)
 {
-#ifdef MTK
-	tpd_driver_remove(&tpd_device_driver);
-#endif
 #ifdef QCT
 	i2c_del_driver(&himax852xf_driver);
 #endif
