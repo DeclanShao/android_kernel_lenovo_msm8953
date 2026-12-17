@@ -2158,8 +2158,15 @@ void himax_HW_reset(uint8_t loadconfig,uint8_t int_off)
 		himax_rst_gpio_set(ts->rst_gpio, 1);
 		msleep(20);
 
-		if(loadconfig)
-			himax_loadSensorConfig(private_ts->client,private_ts->pdata);
+		if (loadconfig) {
+			ret = himax_loadSensorConfig(private_ts->client,
+						     private_ts->pdata);
+			if (ret < 0) {
+				E("%s: failed to reload sensor config: %d\\n",
+				  __func__, ret);
+				return;
+			}
+		}
 
 		if(!int_off)
 			{
