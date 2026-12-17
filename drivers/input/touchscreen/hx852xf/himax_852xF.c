@@ -7243,7 +7243,8 @@ if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
 	}
 #endif
 
-	himax_int_enable(ts->client->irq,0);
+	if (ts->use_irq)
+		himax_int_enable(ts->client->irq, 0);
 
 #ifdef HX_CHIP_STATUS_MONITOR
 	HX_CHIP_POLLING_COUNT = 0;
@@ -7266,11 +7267,8 @@ if(HX_ON_HAND_SHAKING)//chip on hand shaking,wait hand shaking
 		E("[himax] %s: I2C access failed addr = 0x%x\n", __func__, ts->client->addr);
 	}
 	
-	if (!ts->use_irq) {
-		ret = cancel_work_sync(&ts->work);
-		if (ret)
-			himax_int_enable(ts->client->irq,1);
-	}
+	if (!ts->use_irq)
+		cancel_work_sync(&ts->work);
 
 	//ts->first_pressed = 0;
 	atomic_set(&ts->suspend_mode, 1);
@@ -7369,7 +7367,8 @@ static int himax852xf_resume(struct device *dev)
 	i2c_himax_write_command(ts->client, HX_CMD_TSSLPOUT, DEFAULT_RETRY_CNT);
 	atomic_set(&ts->suspend_mode, 0);
 
-	himax_int_enable(ts->client->irq,1);
+	if (ts->use_irq)
+		himax_int_enable(ts->client->irq, 1);
 
 #ifdef HX_CHIP_STATUS_MONITOR
 	HX_CHIP_POLLING_COUNT = 0;
