@@ -705,7 +705,11 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 			qseecom.smcinvoke_support = true;
 			smc_id = TZ_OS_REGISTER_LISTENER_SMCINVOKE_ID;
 			ret = __qseecom_scm_call2_locked(smc_id, &desc);
+#ifdef CONFIG_MACH_LENOVO_TB8703
+            if (ret) {
+#else
 			if (ret == -EOPNOTSUPP) {
+#endif
 				/* smcinvoke is not supported */
 				qseecom.smcinvoke_support = false;
 				smc_id = TZ_OS_REGISTER_LISTENER_ID;
@@ -1762,7 +1766,12 @@ static int __qseecom_unregister_listener_kthread_func(void *data)
 		wait_event_interruptible(
 			qseecom.unregister_lsnr_kthread_wq,
 			atomic_read(&qseecom.unregister_lsnr_kthread_state)
+#ifdef CONFIG_MACH_LENOVO_TB8703
+                == LSNR_UNREG_KT_WAKEUP ||
+			kthread_should_stop());
+#else
 				== LSNR_UNREG_KT_WAKEUP);
+#endif
 		pr_debug("kthread to unregister listener is called %d\n",
 			atomic_read(&qseecom.unregister_lsnr_kthread_state));
 		__qseecom_processing_pending_lsnr_unregister();
@@ -3268,7 +3277,12 @@ static int __qseecom_unload_app_kthread_func(void *data)
 		wait_event_interruptible(
 			qseecom.unload_app_kthread_wq,
 			atomic_read(&qseecom.unload_app_kthread_state)
+#ifdef CONFIG_MACH_LENOVO_TB8703
+                == UNLOAD_APP_KT_WAKEUP ||
+			kthread_should_stop());
+#else
 				== UNLOAD_APP_KT_WAKEUP);
+#endif
 		pr_debug("kthread to unload app is called, state %d\n",
 			atomic_read(&qseecom.unload_app_kthread_state));
 		__qseecom_processing_pending_unload_app();
