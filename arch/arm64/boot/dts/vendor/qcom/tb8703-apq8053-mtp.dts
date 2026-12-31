@@ -28,6 +28,18 @@
 	qcom,rmnet-ipa {
 		status = "disabled";
 	};
+
+	/* Wi-Fi only tablet; not needed for the boot fix */
+	qcom,mss@4080000 {
+		status = "disabled";
+	};
+
+	/* secure heap on a disabled region: makes the whole ION probe fail */
+	qcom,ion {
+		qcom,ion-heap@8 {
+			status = "disabled";
+		};
+	};
 };
 
 &ipa_hw {
